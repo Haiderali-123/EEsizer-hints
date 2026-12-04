@@ -1,0 +1,59 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.ipynb_checkpoints/
+venv/
+.venv/
+*.executed.ipynb
+
+# Local test artifacts and bundles (never publish)
+hints_test_artifacts/
+hints_novelty.zip
+
+# Simulation outputs and run logs
+output/
+output_netlist/
+g13/
+hint_log.txt
+*.dat
+*.raw
+*.csv
+*.log
+
+# Ignore all folders named 'test'
+test/
+
+# IDE
+.vscode/
+.idea/
+
+# Generated netlists / histories in the notebook folders
+agent_test_gpt/netlist*.cir
+agent_test_gpt/output_*.dat
+agent_test_gpt/ota_results_history_*.csv
+agent_test_claude/*.cir
+agent_test_claude/*.dat
+agent_test_claude/*.csv
+agent_test_claude/*.txt
+!agent_test_claude/180nm_bulk.txt
+variation/var*.cir
+variation/size_var*.cir
+variation/*.csv
+variation/size.txt
+variation/vbias.txt
+variation/*.dat
+variation/*.log
+variation/variation_histograms.png
+
+# PDFs except the figures shipped with the original repo
+*.pdf
+!figures/*.pdf
+!agent_test_claude/railtorail_subplots_4x2.pdf
+!agent_test_gemini/railtorail_subplots_4x2.pdf

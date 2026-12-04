@@ -1,0 +1,11 @@
+# EEsizer (2026 patched) - tested with Python 3.13 on Linux; Python 3.10-3.13 on Windows should work
+numpy>=1.26
+scipy>=1.11
+pandas>=2.0
+matplotlib>=3.8
+openai>=1.66          # OpenAI-compatible client for every provider (OpenAI, Gemini, Groq, OpenRouter, Ollama)
+python-dotenv>=1.0
+ipykernel>=6.29       # run the notebooks in VS Code / Jupyter
+nbclient>=0.10        # tools/run_notebook.py (headless "Run All")
+nbformat>=5.9
+langchain-core>=0.3   # only for agent_test_claude/agent_claude3.5.ipynb

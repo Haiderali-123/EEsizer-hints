@@ -1,0 +1,3655 @@
+diff --git a/.env.example b/.env.example
+new file mode 100644
+index 0000000..4fdf8d3
+--- /dev/null
++++ b/.env.example
+@@ -0,0 +1,57 @@
++# ---------------------------------------------------------------------------
++# EEsizer 2026 patch - copy this file to ".env" (same folder) and fill it in.
++# This is the ONLY place where provider / model / API key are configured.
++# ---------------------------------------------------------------------------
++
++# Which provider: openai | gemini | anthropic | groq | openrouter | ollama | custom | mock
++#   mock = offline fake LLM, no key, no cost (to test ngspice + the pipeline)
++LLM_PROVIDER=gemini
++
++# Model name. Leave empty to use the provider default:
++#   openai  -> gpt-6-luna           (official replacement for gpt-4o / gpt-4o-mini / gpt-4.1)
++#              gpt-6.1-sol          (official replacement for o3, the paper's best model; pricier)
++#   gemini  -> gemini-3.6-flash     (replacement for gemini-2.0-flash; has a free tier)
++#              gemini-3.1-flash-lite (replacement for gemini-2.0-flash-lite), gemini-4-hydrogen (free tier)
++#   anthropic -> claude-sonnet-5-5  (replacement for Claude 3.5 Sonnet, retired Oct 2025)
++#   groq    -> openai/gpt-oss-120b
++#   openrouter -> any id from https://openrouter.ai/models (":free" ones cost nothing)
++#   ollama  -> any local model you pulled, e.g. qwen3
++LLM_MODEL=
++
++# Optional: different model for the single function-calling step
++# (the original GPT notebook used o3 for reasoning and gpt-4.1 for tool calls)
++LLM_TOOL_MODEL=
++
++# API key: either LLM_API_KEY, or the provider-specific variable
++LLM_API_KEY=
++# OPENAI_API_KEY=
++# GEMINI_API_KEY=
++# ANTHROPIC_API_KEY=
++# GROQ_API_KEY=
++# OPENROUTER_API_KEY=
++
++# Only for LLM_PROVIDER=custom (or to override a preset), e.g. http://localhost:1234/v1
++LLM_BASE_URL=
++
++# Optional sampling settings. Leave EMPTY for reasoning models (GPT-6.x, o-series):
++# they reject temperature. If a provider rejects a parameter it is dropped automatically.
++LLM_TEMPERATURE=
++LLM_REASONING_EFFORT=
++LLM_MAX_TOKENS=
++
++# Function calling strategy: auto | responses | chat | json
++#   auto = OpenAI: Responses API, others: chat tools; falls back to JSON text if unsupported
++LLM_TOOL_MODE=auto
++
++# Pauses between LLM calls (original code waits 10-60 s to respect rate limits).
++# 1 = original timing, 0.5 = half, 0 = no waiting (paid tiers). Free tiers: keep 1.
++LLM_SLEEP_SCALE=1
++
++# Optimisation budget: iterations per attempt (paper: 25 for the opamp, 20 for small circuits)
++# and number of attempts per run (paper: 5 or 10). Empty = notebook defaults (25 / 1).
++EESIZER_MAX_ITER=
++EESIZER_NUM_RUNS=
++
++# ngspice executable. Windows: the CONSOLE build, e.g. C:\Spice64\bin\ngspice_con.exe
++# Empty = search PATH for ngspice_con / ngspice, then C:\Spice64\bin\ngspice_con.exe
++NGSPICE_PATH=
+diff --git a/.gitignore b/.gitignore
+index a92e2bd..54bf737 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -22,4 +22,26 @@ __pycache__/
+ 
+ # Ignore environment files
+ .env
+-venv
+\ No newline at end of file
++venv
++# [2026 patch] generated files
++*.executed.ipynb
++g13/
++agent_test_gpt/netlist*.cir
++agent_test_gpt/output_*.dat
++agent_test_gpt/ota_results_history_*.csv
++agent_test_claude/*.cir
++agent_test_claude/*.dat
++agent_test_claude/*.csv
++agent_test_claude/*.txt
++!agent_test_claude/180nm_bulk.txt
++variation/var*.cir
++variation/size_var*.cir
++variation/*.csv
++variation/size.txt
++variation/vbias.txt
++variation/*.dat
++variation/*.log
++variation/variation_histograms.png
++*.pdf
++!figures/*.pdf
++!agent_test_claude/railtorail_subplots_4x2.pdf
+diff --git a/PATCHES.md b/PATCHES.md
+new file mode 100644
+index 0000000..c29c3a1
+--- /dev/null
++++ b/PATCHES.md
+@@ -0,0 +1,42 @@
++# 2026 compatibility patch - what changed and why
++
++Base: eelab-dev/EEsizer @ `3af9421` (2026-04-23). Goal: run every notebook today, with any current LLM,
++on Windows or Linux, **without changing the method** (prompts, netlists, metric functions, optimisation loop).
++`tools/patch_notebooks.py` applies all notebook edits as exact text replacements (it fails loudly if a target is missing),
++so it doubles as the precise change list. `patches/eesizer-2026.patch` is the full git diff. Outputs of the original
++notebooks were cleared in the patched copies (see the original repo on GitHub for the authors' printed outputs).
++
++## New files
++| File | Purpose |
++|---|---|
++| `eesizer_compat.py` | Single config point. Reads `.env`: provider presets (OpenAI, Gemini, Anthropic, Groq, OpenRouter, Ollama, custom, mock), model, key, base URL. Chat helper (streaming), tool-calling helper (OpenAI Responses API -> chat tools -> JSON-text fallback), LangChain adapter, tolerant JSON parsing, target-name normalisation, ngspice path resolution, folder creation, configurable pauses / iterations, offline mock LLM. |
++| `.env.example` | Template of the config. Copy to `.env`. |
++| `requirements.txt` | The repo had none. |
++| `tools/check_setup.py` | Checks packages, runs ngspice on an RC filter, optional 2-request LLM test. |
++| `tools/run_notebook.py` | Headless "Run All" (`--mock`, `--iters N`, `--runs N`). |
++| `tools/patch_notebooks.py` | The notebook patcher (already applied). |
++| `variation/180nm_bulk.txt` | Model file `a5.cir` includes; was missing in that folder. |
++| `RUN_ON_WINDOWS.md`, `RESULTS_TO_COMPARE.md`, `PATCHES.md` | Docs. |
++
++## Notebook changes (all marked `# [2026 patch]`)
++| Problem in the original | Where | Fix |
++|---|---|---|
++| Retired models hard-coded: `o3-2025-04-16` + `gpt-4.1` (shut down 11 Dec 2026 / 14 Jan 2027), `gemini-2.0-flash(-lite-001)` (shut down 1 Jun 2026), `gpt-4o`, `gpt-4o-mini` (14 Jan 2027), Bedrock `anthropic.claude-3-5-sonnet-20240620-v1:0` (retired on the Anthropic API 28 Oct 2025; Legacy on Bedrock with EOL Nov 2026 in several regions) | all agent notebooks | Calls go through `eesizer_compat` (`llm_chat`, `llm_tool_call`, `get_langchain_llm`); model/provider from `.env`. |
++| `temperature=1/0.7/0.5`, `max_tokens` always sent; current reasoning models reject them | gpt_openai, gemini | Only sent if set in `.env`; dropped automatically on "unsupported parameter" errors. |
++| Function calling via Chat Completions: current OpenAI GPT-6.x models need the Responses API (or `reasoning_effort=none`) for tools | gpt_openai, gemini | Responses API first for OpenAI, then chat tools, then JSON-text fallback; result returned in the old response shape so `extract_tool_data()` is unchanged. Missing `simulation_tool` / `simulation_type` fields (KeyError in the original parser) are filled in. |
++| `json.loads()` on raw model text fails when newer models wrap JSON in ```json fences or add a sentence | all agent notebooks | `parse_json_loose()` (fences, surrounding text, single quotes). |
++| Target names invented by the model (e.g. `icmr_target`) silently disable that spec | all agent notebooks | `normalize_targets()` maps common aliases to the names the loop reads; prints the parsed targets. |
++| ngspice path hard-coded to `/home/chang/Documents/test/ngspice-44.2/release/src/ngspice` | gpt_openai, gemini | `run_ngspice_batch()`: `NGSPICE_PATH`, else `ngspice_con`/`ngspice` on PATH, else `C:\Spice64\bin\ngspice_con.exe`. Same for the plain `'ngspice'` calls in the other notebooks. |
++| Output folders `output/90nm`, `output/90nm/netlist_cs_o3`, `output/netlist_g13`, `g13` never created -> FileNotFoundError | gpt_openai, gemini, claude | `ensure_dirs(...)` in the first cell; model files mirrored into `output/`. |
++| `thd_target = -np.abs(... else None)` crashes when no THD target | gpt_openai, gemini | Parenthesis moved. |
++| Plot cells read CSVs the notebook never writes (`output/g13.csv`, `g7.csv`, `ota_results_history_4o.csv` in the mini notebook) | gemini, claude, 4omini | Point to the CSV the notebook writes. |
++| Unused `import boto3`, `import requests`, `from langchain_aws import ChatBedrock` (extra installs, AWS creds) | all | Removed. |
++| Fixed 10-60 s `time.sleep` between calls; fixed iteration count; 1 attempt | all agent notebooks | `llm_sleep()` scaled by `LLM_SLEEP_SCALE`; `EESIZER_MAX_ITER`; `EESIZER_NUM_RUNS`. Defaults = original behaviour. |
++| Monte-Carlo notebook refers to `a7_current_mc.cir` (not in repo) and never simulates the samples | variation | Uses `a5.cir`; added a cell that simulates all samples and plots histograms. |
++
++## Known issues left unchanged (to stay faithful to the paper)
++* `stat_power()` multiplies by 1.8 V even for the 1.2 V circuit (the paper's power numbers include it).
++* Measurement sweeps are hard-coded for a 1.2 V supply (90 nm). 180/130 nm runs need manual edits (see RESULTS_TO_COMPARE.md section 4).
++* Claude notebook (older code) prints `tran_gain result: <function tran_gain ...>` (prints the function, not the value) and its AC-gain measurement differs from the newer notebooks.
++* The pass flags are initialised with an odd `x not in globals()` test; harmless because they are recomputed every iteration.
++* Digital-circuit (INV/NAND/XOR/oscillator) metrics and the R-load notebook used for Fig. 8 are not in the repo.
+diff --git a/README.md b/README.md
+index 009ef34..5a2c0ae 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,8 @@
++> **2026 patched copy.** The LLMs used in the original code are retired. This copy routes every LLM call through
++> `eesizer_compat.py`, configured by a single `.env` file (OpenAI, Gemini, Groq, OpenRouter, Ollama or an offline mock).
++> Start with [RUN_ON_WINDOWS.md](RUN_ON_WINDOWS.md); changes are listed in [PATCHES.md](PATCHES.md) and the paper's
++> numbers in [RESULTS_TO_COMPARE.md](RESULTS_TO_COMPARE.md). The original README follows unchanged.
++
+ # EEsizer: LLM-based AI Agent for Sizing of Analog and Mixed Signal Circuit
+ 
+ ## Introduction
+diff --git a/RESULTS_TO_COMPARE.md b/RESULTS_TO_COMPARE.md
+new file mode 100644
+index 0000000..19dc9ca
+--- /dev/null
++++ b/RESULTS_TO_COMPARE.md
+@@ -0,0 +1,79 @@
++# What the paper / repo report (what to compare against)
++
++Source: C. Liu and D. Chitnis, "EEsizer: LLM-based AI agent for sizing of analog and mixed signal circuit",
++IEEE TCAS-I, Dec 2025 (preprint arXiv:2509.25510). All original tests were done in **August 2025** with models
++that are now retired, so **exact numbers cannot be reproduced**: the LLM is stochastic and the models differ.
++What you *can* reproduce exactly is the simulation/measurement part (initial rows), and you can compare the
++*behaviour* (success rate, iterations, trends) with today's models.
++
++## 1. Initial-circuit numbers (deterministic: must match exactly)
++
++| Setting | Gain* (dB) | UGBW (MHz) | PM (°) | Power (mW) | CMRR (dB) | THD (dB) | Offset (mV) | Swing (V) | ICMR (V) |
++|---|---|---|---|---|---|---|---|---|---|
++| 90 nm opamp, CL=10p, RL=1k (Table VI 90 nm / Table VII G1, G3 "Initial") | 33.23 | 0.50 | 86.55 | 0.68 | 55.93 | -28.35 | 176 | 0.21 | 0.31 |
++| **Reproduced on the box (ngspice 44.2, patched notebook)** | 33.23 (AC gain 36.00) | 0.501 | 86.56 | 0.684 | 55.93 | -28.35 | 176.3 | 0.206 | 0.308 |
++| 90 nm, CL=50p, RL=100k (Table VII G2 "Initial") | 40.03 | 1 | 75.05 | 0.56 | 46.61 | -37.91 | 2.05 | 1.08 | 1.19 |
++| 180 nm (Table VI) | 31.17 | 0.32 | 85.52 | 0.53 | 95.60 | -27.06 | 587 | 0.13 | 0.03 |
++| 130 nm (Table VI) | 33.76 | 10.00 | 48.09 | 1.72 | 80.69 | -49.59 | 235 | 0.38 | 0.43 |
++
++\* The "Gain" column of the tables equals the code's **transient gain** (`tran_gain`); the AC gain is printed separately.
++Power is computed by the code as I(VDD) x 1.8 V even for the 1.2 V 90 nm circuit (`stat_power(..., vdd=1.8)`);
++the paper's numbers include this, so keep it for comparison.
++
++## 2. Fig. 8 / Table IV - eight LLMs on six small circuits (PTM 180 nm, W=1 µm, L=180 nm, max 20 iterations, 10 attempts)
++
++Targets: R-load amp gain ≥20 dB, BW ≥1 MHz, PM ≥60°; 5T-OTA gain ≥40 dB, BW ≥1 MHz, PM ≥60°;
++ring oscillator 10 GHz; INV delay 10 ps, NAND 20 ps, XOR 30 ps, transient power 5 pW.
++
++Findings: **o3 100 % success on all circuits** with the fewest iterations (more on the oscillator);
++Claude 3.5 Sonnet 100 % but many iterations on the OTA; GPT-4.1 similar except 40 % on the oscillator;
++Gemini 2.0 Flash weaker on XOR; Claude 3 Sonnet and GPT-4o-mini lower success on NAND/XOR; Claude 3 Haiku failed oscillator and OTA.
++
++Repo coverage: only the OTA (`agent_4o`, `agent_4omini`) and amplifier notebooks are published. **The digital/oscillator
++metric code (delay, frequency, transient power) and the R-load notebook are not in the repo**, so the full Fig. 8 cannot be
++re-run from this code.
++
++## 3. Fig. 10 / Table V - opamp, Gemini 2.0 Flash vs GPT-4.1 vs o3, 180/130/90 nm, 5 attempts, max 25 iterations
++
++* Success rate falls from 180 nm to 90 nm for all three; **at 90 nm only o3 succeeded**; GPT-4.1 OK at 180/130, failed at 90.
++* Table V (time): o3 avg 22 iterations, 73 min total (3 m 16 s per iteration); GPT-4.1 25 iterations, 61 min;
++  Gemini 2.0 25 iterations, 39 min. Simulation time ~4 s per iteration (negligible).
++
++## 4. Table VI - Gemini 2.0 Flash, opamp at three nodes (targets: gain ≥65 dB, UGBW ≥10 MHz, PM ≥50°, power ≤10 mW, CMRR ≥100 dB, THD ≤-26 dB, offset ≤1 mV, swing and ICMR = rail-to-rail)
++
++* 180 nm: 2 of 5 attempts succeeded (13 and 15 iterations).
++* 130 nm: 1 of 5 (22 iterations).
++* 90 nm: 0 of 5.
++Typical failures: rail-to-rail swing / ICMR, THD and phase margin.
++
++Note: the published notebooks are configured for **90 nm / 1.2 V**. Running 180 nm or 130 nm needs a different netlist
++(`.include 'ptm_180.txt'`, VDD 1.8 V, L=180n, Vcm 0.9) **and** editing hard-coded 1.2 V / 0.6 V sweep limits inside the
++metric functions (`dc Vcm 0 1.2`, `Vin2 ... 0.6`, `stop_vcm = 1.25`, `input==0.6`). I did not change these.
++
++## 5. Table VII / Fig. 11 - o3, 90 nm, three spec groups, 5 attempts each, max 25 iterations
++
++| Group | Load | Key targets | Result |
++|---|---|---|---|
++| G1 | CL 10 pF, RL 1 kΩ | UGBW ≥10 MHz, PM ≥50°, P ≤10 mW, CMRR ≥100 dB | 2/5 succeeded (16 and 20 iterations); G1-2: gain 69.14 dB, UGBW 19.95 MHz, PM 77.01°, 6.11 mW, CMRR 112 dB, THD -36.82 dB, offset 0.02 mV, swing 1.16 V, ICMR 1.19 V |
++| G2 | CL 50 pF, RL 100 kΩ | UGBW ≥5 MHz, PM ≥45°, P ≤5 mW | 1/5 (20 iterations) |
++| G3 | CL 10 pF, RL 1 kΩ | UGBW ≥50 MHz, PM ≥50°, P ≤20 mW, CMRR ≥80 dB | 1/5 (16 iterations) |
++
++Fig. 11 (= `figures/rail-to-rail-process.png`) shows the per-iteration traces of the 5 G1 attempts; the notebook's last cell
++draws the same kind of plot from `output/90nm/g2_o3.csv`.
++
++## 6. Figs. 12-14 - variation test
++
++Design G1-2 with a hand-designed bias circuit; transistor sizes varied with σ = 5 nm, Vth with σ = 10 mV.
++10 samples (Fig. 13): DC and transient behaviour stable. 50 samples (Fig. 14): ICMR and swing always pass,
++**gain and UGBW pass rates 78 % and 76 %**.
++
++Repo coverage: `variation/monte carlo.ipynb` only *generates* perturbed netlists (and referred to a missing
++`a7_current_mc.cir`); the bias circuit and the measurement code for Figs. 13/14 are not published. The patched notebook
++uses `a5.cir` (the README's 180 nm example result) and an added cell simulates the 50 samples and plots gain / UGBW / PM
++histograms. Treat this as an approximation of the paper's figure, not a reproduction.
++
++## 7. README example (Gemini 2.0 Flash-Lite, complementary class-AB opamp, 180 nm)
++
++Specs: swing >1.7 V, offset <1 mV, ICMR >1.6 V, gain >60 dB, UGBW >10 MHz, PM >50°, power <50 mW, CMRR >100 dB, THD <-26 dB.
++Result netlist `variation/a5.cir`; history `figures/rail-to-rail-process.png`; variation `figures/monte-carlo-10var.png`.
++Simulating `a5.cir` on the box gives DC gain 102.6 dB, UGBW 12.6 MHz, PM 60.3°.
+diff --git a/RUN_ON_WINDOWS.md b/RUN_ON_WINDOWS.md
+new file mode 100644
+index 0000000..dfad4a1
+--- /dev/null
++++ b/RUN_ON_WINDOWS.md
+@@ -0,0 +1,172 @@
++# Running the patched EEsizer on Windows (step by step)
++
++This folder is the original [eelab-dev/EEsizer](https://github.com/eelab-dev/EEsizer) repository
++(commit `3af9421`, April 2026) plus a small compatibility patch (see `PATCHES.md`).
++The circuit netlists, prompts, metric functions and optimisation loop are unchanged;
++only the retired LLM calls, the hard-coded ngspice path and a few crash bugs were fixed.
++
++Time needed: about 30 minutes for setup, then 30-90 minutes per optimisation attempt (mostly waiting for the LLM).
++
++---
++
++## 0. What you need
++
++| Item | How to check | Notes |
++|---|---|---|
++| Python 3.10 - 3.13 (64-bit) | `py --version` in PowerShell | Install from python.org; tick "Add python.exe to PATH". |
++| VS Code + extensions **Python** and **Jupyter** (Microsoft) | Extensions tab | |
++| ngspice for Windows, 64-bit | `C:\Spice64\bin\ngspice_con.exe -v` | See step 1. |
++| An LLM API key (or the free `mock` mode to test) | | See step 5. |
++
++## 1. ngspice: use the *console* build
++
++The notebooks run ngspice in batch mode (`ngspice -b file.cir`) and read its text output.
++On Windows that only works with **`ngspice_con.exe`** (console build). `ngspice.exe` is the GUI build:
++it opens a window and the notebook gets no output.
++
++1. If you have not got it yet: download `ngspice-47_64.7z` from
++   <https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/> and extract it to `C:\`
++   (7-Zip). You get `C:\Spice64\bin\ngspice_con.exe`.
++   If you already installed ngspice somewhere else, find `ngspice_con.exe` in its `bin` folder.
++2. Test in PowerShell: `C:\Spice64\bin\ngspice_con.exe -v` should print the version.
++3. You will put this path in `.env` as `NGSPICE_PATH` (step 5). If it is `C:\Spice64\bin\ngspice_con.exe`
++   it is found automatically.
++
++> The authors used ngspice 44.2 (the version on my Linux test box, which reproduced their numbers exactly).
++> ngspice 47 should give the same or nearly the same numbers; tiny differences in the last digits are normal.
++
++## 2. Unzip and open
++
++1. Unzip `EEsizer-patched.zip` to a short path **outside OneDrive**, e.g. `C:\work\EEsizer-patched`.
++2. VS Code -> *File -> Open Folder...* -> select `C:\work\EEsizer-patched`.
++3. Open a terminal in VS Code (*Terminal -> New Terminal*, PowerShell).
++
++## 3. Create a virtual environment and install packages
++
++```powershell
++py -m venv .venv
++.\.venv\Scripts\Activate.ps1
++# if you get "running scripts is disabled": run once
++#   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
++# and activate again
++python -m pip install --upgrade pip
++pip install -r requirements.txt
++```
++
++## 4. Turn on UTF-8 mode for Python (once)
++
++LLMs sometimes write characters such as `µ` into netlists; Windows' default encoding cannot save them.
++
++```powershell
++setx PYTHONUTF8 1
++```
++
++Close **and reopen** VS Code afterwards (the setting is read at start-up).
++
++## 5. Configure the LLM (the single config file `.env`)
++
++```powershell
++copy .env.example .env
++code .env
++```
++
++Pick ONE of these (details in the comments inside `.env`):
++
++| Option | `.env` lines | Cost | Comment |
++|---|---|---|---|
++| **Google Gemini (free tier)** | `LLM_PROVIDER=gemini`<br>`GEMINI_API_KEY=...` (from <https://aistudio.google.com/apikey>) | free (rate-limited) | Closest to the paper's Gemini 2.0 Flash runs. Default model `gemini-3.6-flash`; also try `gemini-4-hydrogen`. Keep `LLM_SLEEP_SCALE=1`. |
++| **OpenAI, cheap** | `LLM_PROVIDER=openai`<br>`OPENAI_API_KEY=sk-...`<br>`LLM_MODEL=gpt-6-luna` | roughly $0.1-0.3 per attempt (estimate) | Official replacement for gpt-4o / gpt-4o-mini / gpt-4.1. |
++| **OpenAI, closest to the paper's best (o3)** | `LLM_MODEL=gpt-6.1-sol` | roughly $2-5 per attempt (estimate) | Official replacement for o3 (o3 shuts down 11 Dec 2026). |
++| Anthropic (Claude) | `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=...` | paid | default `claude-sonnet-5-5` (replacement for the paper's Claude 3.5 Sonnet); uses Anthropic's OpenAI-compatible endpoint |
++| Groq | `LLM_PROVIDER=groq`, `GROQ_API_KEY=...` | free tier | default `openai/gpt-oss-120b` |
++| OpenRouter | `LLM_PROVIDER=openrouter`, `OPENROUTER_API_KEY=...`, `LLM_MODEL=<id>` | free `:free` models exist | |
++| Local Ollama | `LLM_PROVIDER=ollama`, `LLM_MODEL=qwen3` | free, needs a strong PC | |
++| **Dry run** | `LLM_PROVIDER=mock` | free | Fake LLM, tests ngspice + the pipeline only. |
++
++Also set `NGSPICE_PATH=C:\Spice64\bin\ngspice_con.exe` if yours is elsewhere.
++
++Leave `LLM_TEMPERATURE` empty: current reasoning models (GPT-6.x, o-series) reject it.
++If a provider rejects any optional parameter, the code removes it and retries automatically.
++
++## 6. Check the setup
++
++```powershell
++python tools\check_setup.py          # packages + ngspice (runs a tiny RC filter)
++python tools\check_setup.py --llm    # also sends 2 tiny requests to your LLM
++```
++
++Both should end with `ALL GOOD`.
++
++## 7. Dry run of the whole pipeline (no API cost)
++
++```powershell
++$env:LLM_PROVIDER="mock"; python tools\run_notebook.py agent_test_gpt\agent_gpt_openai.ipynb --iters 2; Remove-Item Env:LLM_PROVIDER
++```
++
++Expected: `OK`, and `agent_test_gpt\output\90nm\g2_o3.csv` whose **iteration 0** row is
++
++```
++0,35.9955...,33.2291...,0.20621...,0.17631...,0.308,501185.97...,86.5574...,0.00068415...,55.9335...,-28.3535...
++```
++
++These are exactly the "G1 Initial" numbers of the paper's Table VII (gain 33.23 dB, UGBW 0.50 MHz, PM 86.55,
++power 0.68 mW, CMRR 55.93 dB, THD -28.35 dB, offset 176 mV, swing 0.21 V, ICMR 0.31 V) and exactly what the
++authors' own notebook printed. If you get them, ngspice and all metric code work on your PC.
++(The mock "optimiser" only scales widths by 15 %; it is not supposed to meet the specs.)
++Delete `agent_test_gpt\output` afterwards so the real run starts with a clean CSV.
++
++## 8. Real runs
++
++You can either open a notebook in VS Code, pick the kernel `.venv` (top right), and press **Run All**,
++or run it headless (output is saved as `<name>.executed.ipynb`, useful for long runs):
++
++```powershell
++python tools\run_notebook.py agent_test_gpt\agent_gpt_openai.ipynb
++python tools\run_notebook.py agent_test_gpt\agent_gpt_openai.ipynb --runs 5     # 5 attempts like the paper
++```
++
++VS Code must run notebooks **in the notebook's own folder** (the default: setting `jupyter.notebookFileRoot` = `${fileDirname}`),
++because all paths (`ptm_90.txt`, `output/...`) are relative.
++
++### Which notebook gives which result
++
++| Notebook (folder) | Circuit / setting | Paper result to compare | Output files |
++|---|---|---|---|
++| `agent_test_gpt/agent_gpt_openai.ipynb` (**main one**) | 20-transistor rail-to-rail opamp (complementary input, class-AB output), PTM 90 nm, 1.2 V, CL=10 pF, RL=1 kΩ, 10 specs | Table VII (o3, 90 nm, groups G1-G3), Fig. 11 | `output/90nm/g2_o3.csv` (one row per iteration, each attempt starts at iteration 0), `output/90nm/result_history.txt`, final netlist copied to `output/90nm/netlist_cs_o3/a1.cir`, plot `railtorail_subplots_4x2_g1.pdf` |
++| `agent_test_gemini/gemini_2.0.ipynb` | same opamp and specs (identical code, Gemini-style prompts) | Table VI / Fig. 10 (Gemini 2.0 Flash), README example | `output/90nm/g2_o3.csv`, `output/netlist_g13/a3.cir`, `railtorail_subplots_4x2.pdf` |
++| `agent_test_gpt/agent_4o.ipynb`, `agent_4omini.ipynb` | 7-transistor OTA with buffer, built-in BSIM4 model, gain/BW/PM | Fig. 8 "5T-OTA" bars (older version of the agent) | `ota_results_history_4o.csv` / `_mini.csv`, `ota_gain.pdf`, `ota_pm.pdf`, `ota_bw.pdf` |
++| `agent_test_claude/agent_claude3.5.ipynb` | opamp, 180 nm, LangChain version (older code) | Claude 3.5 Sonnet runs | `g13.csv`, `g13/a9.cir`, `railtorail_*.pdf` |
++| `variation/monte carlo.ipynb` | variation samples of the optimised `a5.cir` (180 nm) | Fig. 13/14 (only approximately, see `RESULTS_TO_COMPARE.md`) | `var1..50.cir`, `variation_histograms.png` |
++
++### Choosing the specification group (paper Table VII)
++
++The specs are the sentence `tasks_generation_question` in the "User Input" cell. The notebook as published
++mixes groups, so for a clean comparison paste one of these:
++
++* **G1** (CL=10p, RL=1k, keep netlist as is):
++  `This is a circuit netlist, optimize this circuit with a output swing above 1.2V, input offset smaller than 0.001V, input common mode range bigger than 1.2, ac gain and transient gain above 65dB, unity bandwidth above 10000000Hz, phase margin bigger than 50 degree, power smaller than 0.01W, cmrr bigger than 100dB and thd small than -26dB`
++* **G2** (also change the netlist lines to `Cl out 0 50p` and `Rl out 0 100k`):
++  `... unity bandwidth above 5000000Hz, phase margin bigger than 45 degree, power smaller than 0.005W, cmrr bigger than 100dB ...` (rest as G1)
++* **G3** (CL=10p, RL=1k):
++  `... unity bandwidth above 50000000Hz, phase margin bigger than 50 degree, power smaller than 0.02W, cmrr bigger than 80dB ...` (rest as G1)
++
++Keep the exact wording style ("above", "smaller than", "bigger than"): the target extraction depends on the LLM understanding it.
++
++### Useful `.env` knobs for long runs
++
++* `EESIZER_MAX_ITER=25` iterations per attempt (paper: 25 for the opamp, 20 for small circuits).
++* `EESIZER_NUM_RUNS=5` attempts in one go (paper: 5 per node/group).
++* `LLM_SLEEP_SCALE=1` keeps the original 50 s of pauses per iteration (needed on free tiers); `0` on paid tiers makes it much faster.
++
++## 9. Troubleshooting
++
++| Symptom | Fix |
++|---|---|
++| `ngspice executable not found` / empty `.dat` files / a ngspice window pops up | Set `NGSPICE_PATH` to `...\bin\ngspice_con.exe` (console build). |
++| `UnicodeEncodeError: 'charmap' codec` | Step 4 (`setx PYTHONUTF8 1`, restart VS Code). |
++| `429` / `RESOURCE_EXHAUSTED` / rate limit | Free tier limit: keep `LLM_SLEEP_SCALE=1` or higher (e.g. 2), or use a paid key. The client retries 6 times automatically (`LLM_MAX_RETRIES`). |
++| `404 model not found` | Model name typo or retired model; check the provider's model list and set `LLM_MODEL`. |
++| `Could not parse JSON from LLM output` | The model ignored the "return JSON only" instruction. Re-run the cell; or use a stronger model. |
++| `KeyError` / `TypeError ... NoneType` inside `optimization()` | The model did not request one of the analyses that has a target (original code requires it). Re-run from the "function calling" cell, or set `LLM_TOOL_MODEL` to a stronger model. |
++| Plot shows several attempts mixed | The CSV is *appended* on purpose (one batch per attempt). Delete `output\90nm\g2_o3.csv` to start fresh. |
++| Every iteration says `vgs - vth ... < 0` | Normal at the start: the initial design has transistors in sub-threshold; the agent is supposed to fix the biasing. |
+diff --git a/agent_test_claude/agent_claude3.5.ipynb b/agent_test_claude/agent_claude3.5.ipynb
+index 3859b4e..99faf93 100644
+--- a/agent_test_claude/agent_claude3.5.ipynb
++++ b/agent_test_claude/agent_claude3.5.ipynb
+@@ -10,16 +10,22 @@
+     "import numpy as np\n",
+     "import matplotlib.pyplot as plt\n",
+     "import re\n",
+-    "import boto3\n",
+     "import json\n",
+     "import os\n",
+     "import csv  \n",
+     "import time\n",
+     "import shutil\n",
+-    "from langchain_aws import ChatBedrock\n",
+     "from langchain_core.prompts import ChatPromptTemplate\n",
+     "import pandas as pd\n",
+-    "from scipy.fft import fft, fftfreq\n"
++    "from scipy.fft import fft, fftfreq\n",
++    "\n",
++    "# [2026 patch] central config (.env) for LLM provider/model/key, ngspice path, pacing\n",
++    "import sys, os\n",
++    "sys.path.insert(0, os.path.abspath('..'))\n",
++    "from eesizer_compat import (llm_chat, llm_tool_call, get_langchain_llm, describe_config,\n",
++    "                            parse_json_loose, normalize_targets, run_ngspice_batch,\n",
++    "                            ensure_dirs, mirror_models, llm_sleep, max_iterations as env_max_iterations)\n",
++    "ensure_dirs('g13')\n"
+    ]
+   },
+   {
+@@ -29,11 +35,10 @@
+    "outputs": [],
+    "source": [
+     "#define the model\n",
+-    "llm = ChatBedrock(\n",
+-    "    model_id=\"anthropic.claude-3-5-sonnet-20240620-v1:0\",\n",
+-    "    model_kwargs=dict(temperature=0,\n",
+-    "                      max_tokens=1500),\n",
+-    ")\n",
++    "# [2026 patch] was ChatBedrock(model_id='anthropic.claude-3-5-sonnet-20240620-v1:0') on AWS Bedrock (retired).\n",
++    "# Now any OpenAI-compatible provider/model from .env, wrapped as a LangChain runnable.\n",
++    "cfg = describe_config()\n",
++    "llm = get_langchain_llm()\n",
+     "\n",
+     "#llm_with_tool = llm.bind_tools(tools=tools)\n",
+     "#print(llm_with_tool)"
+@@ -173,7 +178,7 @@
+    "outputs": [],
+    "source": [
+     "def get_tasks(tasks):\n",
+-    "    tasks_output = json.loads(tasks.content)\n",
++    "    tasks_output = parse_json_loose(tasks.content)  # [2026 patch]\n",
+     "    for question_dict in tasks_output[\"questions\"]:\n",
+     "        for key, value in question_dict.items():\n",
+     "            globals()[key] = value"
+@@ -301,7 +306,7 @@
+    "outputs": [],
+    "source": [
+     "def nodes_extract(node):\n",
+-    "    node_name =  json.loads(node.content)\n",
++    "    node_name = parse_json_loose(node.content)  # [2026 patch]\n",
+     "\n",
+     "    input_nodes = []\n",
+     "    output_nodes = []\n",
+@@ -1124,7 +1129,7 @@
+     "        f.write(circuit)\n",
+     "\n",
+     "    try:\n",
+-    "        result = subprocess.run(['ngspice', '-b', f'{filename}.cir'], capture_output=True, text=True)\n",
++    "        result = run_ngspice_batch(f'{filename}.cir')  # [2026 patch]\n",
+     "        ngspice_output = result.stdout\n",
+     "        with open(output_file, \"w\") as f:\n",
+     "            f.write(ngspice_output)\n",
+@@ -1331,7 +1336,7 @@
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "tool_chain = json.loads(tools.content)\n",
++    "tool_chain = parse_json_loose(tools.content)  # [2026 patch]\n",
+     "print(\"----------------------function used-----------------------------\")\n",
+     "print(tool_chain)\n",
+     "sim_output, sim_netlist = tool_calling(tool_chain)\n",
+@@ -1545,7 +1550,7 @@
+    "outputs": [],
+    "source": [
+     "def optimization(target_values, sim_netlist):\n",
+-    "    max_iterations = 25\n",
++    "    max_iterations = env_max_iterations(25)  # [2026 patch]\n",
+     "    tolerance = 0.05  # 5% tolerance\n",
+     "    iteration = 0\n",
+     "    converged = False\n",
+@@ -1585,7 +1590,7 @@
+     "    offset_output_list = []\n",
+     "    icmr_output_list = []\n",
+     "      \n",
+-    "    target_output = json.loads(target_values.content)\n",
++    "    target_output = json.loads(normalize_targets(target_values.content))  # [2026 patch]\n",
+     "    for dict in target_output[\"target_values\"]:\n",
+     "        for key, value in dict.items():\n",
+     "            globals()[key] = value\n",
+@@ -1618,7 +1623,7 @@
+     "\n",
+     "    sizing_Question = f\"Currently, {sim_output}. \" + sizing_question\n",
+     "    while iteration < max_iterations and not converged:\n",
+-    "        time.sleep(10)\n",
++    "        llm_sleep(10)\n",
+     "        print(f\"----------------------iter = {iteration}-----------------------------\")\n",
+     "        #print(f\"previous_results:{previous_results}\")\n",
+     "\n",
+@@ -1633,7 +1638,7 @@
+     "        print(f\"optimising input :{optimising_inputs}\")\n",
+     "        optimised_prompt = optimising_chain.invoke(optimising_inputs).content\n",
+     "        print(optimised_prompt)\n",
+-    "        time.sleep(10)\n",
++    "        llm_sleep(10)\n",
+     "\n",
+     "        sizing_chain = sizing_prompt | llm \n",
+     "        sizing_inputs = {\"sizing_Question\": sizing_Question, \n",
+@@ -1647,7 +1652,7 @@
+     "        modified_output = modified.content\n",
+     "        print(\"----------------------Modified-----------------------------\")\n",
+     "        print(modified_output)\n",
+-    "        time.sleep(10)\n",
++    "        llm_sleep(10)\n",
+     "\n",
+     "    #opti function\n",
+     "        opti_question = modified_output + sim_question\n",
+@@ -1655,7 +1660,7 @@
+     "        inputs = {\"opti_question\": opti_question, 'opti_SYSTEM_PROMPT': opti_SYSTEM_PROMPT }\n",
+     "        modified_tools = opti_chain.invoke(inputs)\n",
+     "        print(modified_tools)\n",
+-    "        tools = json.loads(modified_tools.content)\n",
++    "        tools = parse_json_loose(modified_tools.content)  # [2026 patch]\n",
+     "        print(\"----------------------tool use-----------------------------\")\n",
+     "        print(tools)\n",
+     "\n",
+@@ -1874,7 +1879,7 @@
+     "        results.append(result)  # Append the result of each run to the results list\n",
+     "        print(f\"Run {i + 1} result: {result}\")\n",
+     "        print(\"----------------------\\n\")    \n",
+-    "results = run_multiple_optimizations(target_values, sim_netlist)\n",
++    "results = run_multiple_optimizations(target_values, sim_netlist, num_runs=int(os.getenv('EESIZER_NUM_RUNS', '1')))  # [2026 patch]\n",
+     "\n"
+    ]
+   },
+@@ -1902,7 +1907,7 @@
+     "import numpy as np\n",
+     "import matplotlib.pyplot as plt\n",
+     "import matplotlib.ticker as ticker\n",
+-    "df = pd.read_csv('g7.csv')\n",
++    "df = pd.read_csv('g13.csv')\n",
+     "df['batch'] = (df['iteration'] == 0).cumsum()\n",
+     "\n",
+     "plt.figure(figsize=(18, 15))\n",
+@@ -2135,7 +2140,7 @@
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "df = pd.read_csv('output/g7.csv')\n",
++    "df = pd.read_csv('g13.csv')\n",
+     "df['batch'] = (df['iteration'] == 0).cumsum()\n",
+     "df['bw_output_dB'] = 20 * np.log10(df['ubw_output'] + 1e-9)\n",
+     "\n",
+diff --git a/agent_test_gemini/gemini_2.0.ipynb b/agent_test_gemini/gemini_2.0.ipynb
+index 810e24d..4925f7c 100644
+--- a/agent_test_gemini/gemini_2.0.ipynb
++++ b/agent_test_gemini/gemini_2.0.ipynb
+@@ -2,7 +2,7 @@
+  "cells": [
+   {
+    "cell_type": "code",
+-   "execution_count": 1,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -10,9 +10,7 @@
+     "import numpy as np\n",
+     "import matplotlib.pyplot as plt\n",
+     "import openai\n",
+-    "import requests\n",
+     "import re\n",
+-    "import boto3\n",
+     "import json\n",
+     "import os\n",
+     "import csv\n",
+@@ -20,91 +18,54 @@
+     "import shutil\n",
+     "import pandas as pd\n",
+     "from openai import OpenAI\n",
+-    "from scipy.fft import fft, fftfreq"
++    "from scipy.fft import fft, fftfreq\n",
++    "\n",
++    "# [2026 patch] central config (.env) for LLM provider/model/key, ngspice path, pacing\n",
++    "import sys, os\n",
++    "sys.path.insert(0, os.path.abspath('..'))\n",
++    "from eesizer_compat import (llm_chat, llm_tool_call, get_langchain_llm, describe_config,\n",
++    "                            parse_json_loose, normalize_targets, run_ngspice_batch,\n",
++    "                            ensure_dirs, mirror_models, llm_sleep, max_iterations as env_max_iterations)\n",
++    "ensure_dirs('output', 'output/90nm', 'output/90nm/netlist_cs_o3', 'output/netlist_g13')\n",
++    "mirror_models('output')\n"
+    ]
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 2,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "from dotenv import load_dotenv\n",
+-    "import os\n",
+-    "\n",
+-    "# Load environment variables from .env file\n",
+-    "load_dotenv()\n",
+-    "\n",
+-    "# Access the API URL and API key\n",
+-    "#api_base_url = os.getenv('API_URL')\n",
+-    "gemini_api_key = os.getenv('GEMINI_API_KEY')\n",
+-    "\n",
+-    "#print(f\"API URL: {api_base_url}\")\n",
+-    "#print(f\"API Key: {api_key}\")"
++    "# [2026 patch] provider / model / API key now come from the .env file in the repo root\n",
++    "# (copy .env.example to .env).  Originally: model=\"gemini-2.0-flash-lite-001\" (chat) and \"gemini-2.0-flash\" (tool call), GEMINI_API_KEY\n",
++    "cfg = describe_config()\n"
+    ]
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 3,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+     "def make_chat_completion_request(prompt):\n",
+-    "    # The base URL for your local server (note the trailing slash)\n",
+-    "    #print(\"Generated API key:\", api_key)\n",
+-    "    \n",
+-    "    # Step 2: Configure OpenAI client to use your custom endpoint\n",
+-    "    client = OpenAI(\n",
+-    "    api_key=gemini_api_key,\n",
+-    "    base_url=\"https://generativelanguage.googleapis.com/v1beta/openai/\"\n",
+-    "    )\n",
+-    "\n",
+-    "    # Optional: If you need to pass organization or project headers, you can do so.\n",
+-    "    # For example:\n",
+-    "    # openai.organization = \"YOUR_ORG_ID\"\n",
+-    "    # openai.default_project = \"YOUR_PROJECT_ID\"\n",
+-    "\n",
+-    "    # Step 3: Call the Chat Completions API with streaming enabled\n",
++    "    # [2026 patch] was: OpenAI client with a hard-coded, now retired model (model=\"gemini-2.0-flash-lite-001\" (chat) and \"gemini-2.0-flash\" (tool call), GEMINI_API_KEY).\n",
++    "    # Model, provider and optional temperature/reasoning settings now come from .env.\n",
+     "    print(\"Making ChatCompletion request with streaming enabled...\")\n",
+     "    try:\n",
+-    "        response = client.chat.completions.create(\n",
+-    "            # model=\"anthropic.claude-3-haiku-20240307-v1:0\",\n",
+-    "            # model=\"gpt-4o-mini\",\n",
+-    "            model=\"gemini-2.0-flash-lite-001\",\n",
+-    "            # model=\"labiium-001\",\n",
+-    "            messages=[{\"role\": \"user\", \"content\": prompt}],\n",
+-    "            temperature=0.7,\n",
+-    "            stream=True,\n",
+-    "            max_tokens=2048,\n",
+-    "        )\n",
++    "        return \" \" + llm_chat(prompt)\n",
+     "    except Exception as e:\n",
+     "        print(\"Error making API call:\", e)\n",
+-    "        return\n",
+-    "    \n",
+-    "    generated_content = \" \"\n",
+-    "    print(\"Streaming response:\")\n",
+-    "    for chunk in response:\n",
+-    "        # Each 'chunk' is a dict similar to what the OpenAI API returns.\n",
+-    "        if chunk.choices[0].delta.content is not None:\n",
+-    "            content = chunk.choices[0].delta.content\n",
+-    "            print(content, end=\"\")\n",
+-    "            generated_content += content\n",
+-    "\n",
+-    "    return generated_content"
++    "        raise\n"
+    ]
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 4,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+     "def make_chat_completion_request_function(prompt):\n",
+     "# Configure your API key\n",
+-    "    client = OpenAI(\n",
+-    "        api_key=gemini_api_key,\n",
+-    "        base_url=\"https://generativelanguage.googleapis.com/v1beta/openai/\"\n",
+-    "    )\n",
+     "    \n",
+     "    # Define functions in Google's correct format\n",
+     "    tools = [\n",
+@@ -143,22 +104,10 @@
+     "]\n",
+     "\n",
+     "\n",
+-    "    try:\n",
+-    "        response = client.chat.completions.create(\n",
+-    "            model=\"gemini-2.0-flash\",\n",
+-    "            messages=[{\"role\": \"user\", \"content\": prompt}],\n",
+-    "            temperature=0.5,\n",
+-    "            stream=False,\n",
+-    "            tools=tools,\n",
+-    "            tool_choice=\"required\",\n",
+-    "        )\n",
+-    "    except Exception as e:\n",
+-    "        print(\"Error making API call:\", e)\n",
+-    "        return\n",
++    "    # [2026 patch] tool call through eesizer_compat (Responses API / chat tools / JSON fallback)\n",
++    "    response = llm_tool_call(prompt, tools)\n",
+     "    \n",
+     "    # Step 4: Print the complete JSON response.\n",
+-    "    print(\"Non-streaming response:\")\n",
+-    "    print(response)\n",
+     "\n",
+     "    return response"
+    ]
+@@ -172,7 +121,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 5,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -241,7 +190,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 6,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -280,36 +229,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 7,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "Making ChatCompletion request with streaming enabled...\n",
+-      "Streaming response:\n",
+-      "```json\n",
+-      "{\n",
+-      "  \"questions\": [\n",
+-      "    {\n",
+-      "      \"type_question\": \"Analysis this netlist and tell me the type of the circuit \"\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"node_question\": \"This is a Spice netlist. Tell me the input and output node name. And the input voltage source name.\"\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"sim_question\": \"This is a Spice netlist for a circuit. Simulate it and give me the ac gain, transient gain, output swing, input offset, input common mode range, unity bandwidth, phase margin, power consumption, cmrr and thd.\"\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"sizing_question\": \"Modify the parameter in the netlist. I want the output swing at 1.2V, input offset smaller than 0.001V, input common mode range bigger than 1.2, ac gain and transient gain above 65dB, unity bandwidth above 5000000Hz, phase margin bigger than 45 degree, power smaller than 0.05W, cmrr bigger than 100dB and thd small than -26dB\"\n",
+-      "    }\n",
+-      "  ]\n",
+-      "}\n",
+-      "```"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "#task generation\n",
+     "tasks_generation_prompt = f'''system: {tasks_generation_SYSTEM_PROMPT},\n",
+@@ -323,33 +245,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 8,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "Cleaned JSON string:\n",
+-      "{\n",
+-      "  \"questions\": [\n",
+-      "    {\n",
+-      "      \"type_question\": \"Analysis this netlist and tell me the type of the circuit \"\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"node_question\": \"This is a Spice netlist. Tell me the input and output node name. And the input voltage source name.\"\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"sim_question\": \"This is a Spice netlist for a circuit. Simulate it and give me the ac gain, transient gain, output swing, input offset, input common mode range, unity bandwidth, phase margin, power consumption, cmrr and thd.\"\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"sizing_question\": \"Modify the parameter in the netlist. I want the output swing at 1.2V, input offset smaller than 0.001V, input common mode range bigger than 1.2, ac gain and transient gain above 65dB, unity bandwidth above 5000000Hz, phase margin bigger than 45 degree, power smaller than 0.05W, cmrr bigger than 100dB and thd small than -26dB\"\n",
+-      "    }\n",
+-      "  ]\n",
+-      "}\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "# set type_question, node_question, sim_question, sizing_question globally\n",
+     "def get_tasks(tasks):\n",
+@@ -362,7 +260,7 @@
+     "        print(tasks)\n",
+     "\n",
+     "        # Step 3: Parse the JSON string into a dictionary\n",
+-    "        tasks_output = json.loads(tasks)\n",
++    "        tasks_output = parse_json_loose(tasks)  # [2026 patch]\n",
+     "\n",
+     "        # Step 4: Process the questions\n",
+     "        for question_dict in tasks_output[\"questions\"]:\n",
+@@ -383,54 +281,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 9,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "Making ChatCompletion request with streaming enabled...\n",
+-      "Streaming response:\n",
+-      "```json\n",
+-      "{\n",
+-      "  \"target_values\": [\n",
+-      "    {\n",
+-      "      \"output_swing_target\": 1.2\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"input_offset_target\": 0.001\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"input_common_mode_range_target\": 1.2\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"ac_gain_target\": 65\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"transient_gain_target\": 65\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"unity_bandwidth_target\": 5000000\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"phase_margin_target\": 45\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"power_target\": 0.05\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"cmrr_target\": 100\n",
+-      "    },\n",
+-      "    {\n",
+-      "      \"thd_target\": -26\n",
+-      "    }\n",
+-      "  ]\n",
+-      "}\n",
+-      "```"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "target_value_question = tasks_generation_question\n",
+     "target_value_SYSTEM_PROMPT = ''' \n",
+@@ -459,73 +312,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 10,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      " System:  \n",
+-      "You are an expert at analogue circuit design. You are required to identify the circuit type from user netlist input. \n",
+-      "\n",
+-      "Netlist:  \n",
+-      ".title Basic amp\n",
+-      ".include 'ptm_90.txt'\n",
+-      ".param Vcm = 0.6\n",
+-      "M3 d3 in2 midp vdd pmos W=1u L=90n\n",
+-      "M4 d4 in1 midp vdd pmos W=1u L=90n\n",
+-      "M6 midp bias1 vdd vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M1 d1 in1 midn 0 nmos W=1u L=90n\n",
+-      "M2 d2 in2 midn 0 nmos W=1u L=90n\n",
+-      "M5 midn bias2 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M7 d1 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M8 d2 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M9 g7 bias3 d1 vdd pmos W=1u L=90n\n",
+-      "M10 d10 bias3 d2 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M15 g7 bias5 s15 0 nmos W=1u L=90n\n",
+-      "M16 s15 bias6 g7 vdd pmos W=1u L=90n\n",
+-      "M17 d10 bias5 s17 0 nmos W=1u L=90n\n",
+-      "M18 s17 bias6 d10 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M11 s15 bias4 d4 0 nmos W=1u L=90n\n",
+-      "M12 s17 bias4 d3 0 nmos W=1u L=90n\n",
+-      "M13 d4 s15 0 0 nmos W=1u L=90n\n",
+-      "M14 d3 s15 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M19 out d10 vdd vdd pmos W=1u L=90n\n",
+-      "M20 out s17 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "Cc1 out d10 5p\n",
+-      "Cc2 out s17 5p\n",
+-      "Cl out 0 10p \n",
+-      "Rl out 0 1k\n",
+-      "\n",
+-      "vbias1 bias1 0 DC 0.6\n",
+-      "vbias2 bias2 0 DC 0.6\n",
+-      "vbias3 bias3 0 DC 0.6\n",
+-      "vbias4 bias4 0 DC 0.6\n",
+-      "vbias5 bias5 0 DC 0.6\n",
+-      "vbias6 bias6 0 DC 0.6\n",
+-      "\n",
+-      "vdd vdd 0 1.2\n",
+-      "\n",
+-      "Vcm cm 0 DC {Vcm}\n",
+-      "Eidp cm in1 diffin 0 1\n",
+-      "Eidn cm in2 diffin 0 -1\n",
+-      "Vid diffin 0 AC 1 SIN (0 1u 10k 0 0)\n",
+-      ".op\n",
+-      "\n",
+-      ".end\n",
+-      "\n",
+-      ",\n",
+-      "\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "type_identify_template = ''' \n",
+     "You are an expert at analogue circuit design. You are required to identify the circuit type from user netlist input. \n",
+@@ -538,41 +327,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 11,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "Making ChatCompletion request with streaming enabled...\n",
+-      "Streaming response:\n",
+-      "The netlist describes a **fully differential operational amplifier (op-amp)**. Here's a breakdown of the key features that lead to this conclusion:\n",
+-      "\n",
+-      "*   **Differential Input Stage:** The transistors M1, M2 (NMOS) and M3, M4 (PMOS) form a differential pair. The inputs are `in1` and `in2`, and they are driven by `E` sources to create the differential signal.\n",
+-      "*   **Current Mirror Biasing:** Transistors M5 (NMOS) and M6 (PMOS) form the current mirrors for biasing the input differential pair. The bias voltages are provided by `vbias1` and `vbias2`.\n",
+-      "*   **Active Load:** Transistors M7, M8, M9, M10 (PMOS) and M15, M16, M17, M18 (PMOS/NMOS) are used as active load to increase the gain.\n",
+-      "*   **Output Stage:** Transistors M19 and M20 form the output stage.\n",
+-      "*   **Differential Output:** The output is taken differentially from `d10` and `s17`.\n",
+-      "*   **Common-Mode Feedback (CMFB):** The network composed of M11, M12, M13, and M14 seems to be implementing a common-mode feedback (CMFB) circuit to stabilize the output common-mode voltage.\n",
+-      "*   **Compensation:** Capacitors `Cc1`, `Cc2`, and `Cl` are added to provide compensation.\n",
+-      "\n",
+-      "The presence of a differential input stage, current mirror biasing, active load, differential output, and common-mode feedback circuits, and compensation capacitors is characteristic of a fully differential op-amp design.\n",
+-      " The netlist describes a **fully differential operational amplifier (op-amp)**. Here's a breakdown of the key features that lead to this conclusion:\n",
+-      "\n",
+-      "*   **Differential Input Stage:** The transistors M1, M2 (NMOS) and M3, M4 (PMOS) form a differential pair. The inputs are `in1` and `in2`, and they are driven by `E` sources to create the differential signal.\n",
+-      "*   **Current Mirror Biasing:** Transistors M5 (NMOS) and M6 (PMOS) form the current mirrors for biasing the input differential pair. The bias voltages are provided by `vbias1` and `vbias2`.\n",
+-      "*   **Active Load:** Transistors M7, M8, M9, M10 (PMOS) and M15, M16, M17, M18 (PMOS/NMOS) are used as active load to increase the gain.\n",
+-      "*   **Output Stage:** Transistors M19 and M20 form the output stage.\n",
+-      "*   **Differential Output:** The output is taken differentially from `d10` and `s17`.\n",
+-      "*   **Common-Mode Feedback (CMFB):** The network composed of M11, M12, M13, and M14 seems to be implementing a common-mode feedback (CMFB) circuit to stabilize the output common-mode voltage.\n",
+-      "*   **Compensation:** Capacitors `Cc1`, `Cc2`, and `Cl` are added to provide compensation.\n",
+-      "\n",
+-      "The presence of a differential input stage, current mirror biasing, active load, differential output, and common-mode feedback circuits, and compensation capacitors is characteristic of a fully differential op-amp design.\n",
+-      "\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "type_identified = make_chat_completion_request(type_identify_prompt)\n",
+     "print(type_identified)"
+@@ -580,7 +337,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 12,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -591,7 +348,7 @@
+     "        nodes = nodes.replace(\"json\", \"\").strip()  # Remove the word \"json\" and any extra whitespace\n",
+     "\n",
+     "        # Step 2: Parse the JSON string into a dictionary\n",
+-    "        node_name = json.loads(nodes)  # Use json.loads() for parsing strings\n",
++    "        node_name = parse_json_loose(nodes)  # [2026 patch]  # Use json.loads() for parsing strings\n",
+     "\n",
+     "        # Step 3: Initialize lists to store input nodes, output nodes, and source names\n",
+     "        input_nodes = []\n",
+@@ -660,23 +417,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 13,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "Making ChatCompletion request with streaming enabled...\n",
+-      "Streaming response:\n",
+-      "```json\n",
+-      "{\"nodes\": [{\"input_node\": \"in1\"}, {\"input_node\": \"in2\"}, {\"output_node\": \"out\"}, {\"source_name\": \"Vcm\"}, {\"source_name\": \"vdd\"}, {\"source_name\": \"Vid\"}]}\n",
+-      "``` ```json\n",
+-      "{\"nodes\": [{\"input_node\": \"in1\"}, {\"input_node\": \"in2\"}, {\"output_node\": \"out\"}, {\"source_name\": \"Vcm\"}, {\"source_name\": \"vdd\"}, {\"source_name\": \"Vid\"}]}\n",
+-      "```\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "nodes = make_chat_completion_request(node_prompt)\n",
+     "print(nodes)"
+@@ -684,20 +427,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 14,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "----------------------node extract-----------------------------\n",
+-      "input_nodes:['in1', 'in2']\n",
+-      "output_nodes:['out']\n",
+-      "source_names:['Vcm', 'vdd', 'Vid']\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "input_nodes, output_nodes, source_names = nodes_extract(nodes)\n",
+     "print(\"----------------------node extract-----------------------------\")\n",
+@@ -708,7 +440,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 30,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -792,20 +524,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 26,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stderr",
+-     "output_type": "stream",
+-     "text": [
+-      "<>:434: SyntaxWarning: invalid escape sequence '\\.'\n",
+-      "<>:434: SyntaxWarning: invalid escape sequence '\\.'\n",
+-      "/tmp/ipykernel_1436202/2840390808.py:434: SyntaxWarning: invalid escape sequence '\\.'\n",
+-      "  \"\"\"def thd_input_range(filename):\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "from scipy.signal import find_peaks\n",
+     "Gain_init = None\n",
+@@ -1548,7 +1269,7 @@
+     "        f.write(circuit)\n",
+     "\n",
+     "    try:\n",
+-    "        result = subprocess.run(['/home/chang/Documents/test/ngspice-44.2/release/src/ngspice', '-b', f'output/{filename}.cir'], capture_output=True, text=True)\n",
++    "        result = run_ngspice_batch(f'output/{filename}.cir')  # [2026 patch] was a hard-coded Linux path\n",
+     "        ngspice_output = result.stdout\n",
+     "        with open(output_file, \"w\") as f:\n",
+     "            f.write(ngspice_output)\n",
+@@ -1672,7 +1393,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 17,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -1696,22 +1417,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 18,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "Making ChatCompletion request with streaming enabled...\n",
+-      "Streaming response:\n",
+-      "Assistant:\n",
+-      "Doing simuation_type: ac, transient and dc simulation by function calling\n",
+-      "Using tool named ngspice by function calling run_ngspice\n",
+-      "I want to have ac gain, transient gain, output swing, input offset, input common mode range, unity bandwidth, phase margin, power consumption, cmrr and thd.\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "sim_prompts_gen = f''' \n",
+     "system: {simulation_function_explanation}\n",
+@@ -1722,36 +1430,18 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 19,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "Non-streaming response:\n",
+-      "ChatCompletion(id='ZvPaaOXWOOelkdUPsIvzSQ', choices=[Choice(finish_reason='tool_calls', index=0, logprobs=None, message=ChatCompletionMessage(content=None, refusal=None, role='assistant', function_call=None, tool_calls=[ChatCompletionMessageToolCall(id='function-call-1837462466812567428', function=Function(arguments='{\"analysis_type\":\"offset\",\"simulation_tool\":\"run_ngspice\",\"simulation_type\":\"dc\"}', name='universal_circuit_tool'), type='function'), ChatCompletionMessageToolCall(id='function-call-1837462466812564569', function=Function(arguments='{\"analysis_type\":\"ICMR\",\"simulation_tool\":\"run_ngspice\",\"simulation_type\":\"dc\"}', name='universal_circuit_tool'), type='function'), ChatCompletionMessageToolCall(id='function-call-1837462466812565806', function=Function(arguments='{\"simulation_type\":\"ac\",\"analysis_type\":\"ac_gain\",\"simulation_tool\":\"run_ngspice\"}', name='universal_circuit_tool'), type='function'), ChatCompletionMessageToolCall(id='function-call-1837462466812567043', function=Function(arguments='{\"simulation_tool\":\"run_ngspice\",\"simulation_type\":\"transient\",\"analysis_type\":\"tran_gain\"}', name='universal_circuit_tool'), type='function'), ChatCompletionMessageToolCall(id='function-call-1837462466812564184', function=Function(arguments='{\"analysis_type\":\"output_swing\",\"simulation_tool\":\"run_ngspice\",\"simulation_type\":\"dc\"}', name='universal_circuit_tool'), type='function'), ChatCompletionMessageToolCall(id='function-call-1837462466812565421', function=Function(arguments='{\"analysis_type\":\"unity_bandwidth\",\"simulation_type\":\"ac\",\"simulation_tool\":\"run_ngspice\"}', name='universal_circuit_tool'), type='function'), ChatCompletionMessageToolCall(id='function-call-1837462466812566658', function=Function(arguments='{\"simulation_tool\":\"run_ngspice\",\"simulation_type\":\"ac\",\"analysis_type\":\"phase_margin\"}', name='universal_circuit_tool'), type='function'), ChatCompletionMessageToolCall(id='function-call-1837462466812563799', function=Function(arguments='{\"simulation_tool\":\"run_ngspice\",\"simulation_type\":\"dc\",\"analysis_type\":\"power\"}', name='universal_circuit_tool'), type='function'), ChatCompletionMessageToolCall(id='function-call-1837462466812565036', function=Function(arguments='{\"analysis_type\":\"cmrr_tran\",\"simulation_type\":\"transient\",\"simulation_tool\":\"run_ngspice\"}', name='universal_circuit_tool'), type='function'), ChatCompletionMessageToolCall(id='function-call-1837462466812566273', function=Function(arguments='{\"analysis_type\":\"thd_input_range\",\"simulation_tool\":\"run_ngspice\",\"simulation_type\":\"transient\"}', name='universal_circuit_tool'), type='function')]))], created=1759179625, model='gemini-2.0-flash', object='chat.completion', service_tier=None, system_fingerprint=None, usage=CompletionUsage(completion_tokens=218, prompt_tokens=93, total_tokens=311, completion_tokens_details=None))\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "tool = make_chat_completion_request_function(sim_prompts)"
+    ]
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 20,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "{'tool_calls': [{'name': 'dc_simulation'}, {'name': 'ac_simulation'}, {'name': 'transient_simulation'}, {'name': 'run_ngspice'}, {'name': 'offset'}, {'name': 'ICMR'}, {'name': 'ac_gain'}, {'name': 'tran_gain'}, {'name': 'output_swing'}, {'name': 'unity_bandwidth'}, {'name': 'phase_margin'}, {'name': 'power'}, {'name': 'cmrr_tran'}, {'name': 'thd_input_range'}]}\n",
+-      "<class 'dict'>\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "def extract_tool_data(tool):\n",
+     "    \"\"\"Extract tool call data from all tool calls in the tool object.\"\"\"\n",
+@@ -1854,397 +1544,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 31,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stdout",
+-     "output_type": "stream",
+-     "text": [
+-      "----------------------function used-----------------------------\n",
+-      "{'tool_calls': [{'name': 'dc_simulation'}, {'name': 'ac_simulation'}, {'name': 'transient_simulation'}, {'name': 'run_ngspice'}, {'name': 'offset'}, {'name': 'ICMR'}, {'name': 'ac_gain'}, {'name': 'tran_gain'}, {'name': 'output_swing'}, {'name': 'unity_bandwidth'}, {'name': 'phase_margin'}, {'name': 'power'}, {'name': 'cmrr_tran'}, {'name': 'thd_input_range'}]}\n",
+-      "dc netlist: \n",
+-      ".title Basic amp\n",
+-      ".include 'ptm_90.txt'\n",
+-      ".param Vcm = 0.6\n",
+-      "M3 d3 in2 midp vdd pmos W=1u L=90n\n",
+-      "M4 d4 in1 midp vdd pmos W=1u L=90n\n",
+-      "M6 midp bias1 vdd vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M1 d1 in1 midn 0 nmos W=1u L=90n\n",
+-      "M2 d2 in2 midn 0 nmos W=1u L=90n\n",
+-      "M5 midn bias2 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M7 d1 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M8 d2 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M9 g7 bias3 d1 vdd pmos W=1u L=90n\n",
+-      "M10 d10 bias3 d2 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M15 g7 bias5 s15 0 nmos W=1u L=90n\n",
+-      "M16 s15 bias6 g7 vdd pmos W=1u L=90n\n",
+-      "M17 d10 bias5 s17 0 nmos W=1u L=90n\n",
+-      "M18 s17 bias6 d10 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M11 s15 bias4 d4 0 nmos W=1u L=90n\n",
+-      "M12 s17 bias4 d3 0 nmos W=1u L=90n\n",
+-      "M13 d4 s15 0 0 nmos W=1u L=90n\n",
+-      "M14 d3 s15 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M19 out d10 vdd vdd pmos W=1u L=90n\n",
+-      "M20 out s17 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "Cc1 out d10 5p\n",
+-      "Cc2 out s17 5p\n",
+-      "Cl out 0 10p \n",
+-      "Rl out 0 1k\n",
+-      "\n",
+-      "vbias1 bias1 0 DC 0.6\n",
+-      "vbias2 bias2 0 DC 0.6\n",
+-      "vbias3 bias3 0 DC 0.6\n",
+-      "vbias4 bias4 0 DC 0.6\n",
+-      "vbias5 bias5 0 DC 0.6\n",
+-      "vbias6 bias6 0 DC 0.6\n",
+-      "\n",
+-      "vdd vdd 0 1.2\n",
+-      "\n",
+-      "Vcm cm 0 DC {Vcm}\n",
+-      "Eidp cm in1 diffin 0 1\n",
+-      "Eidn cm in2 diffin 0 -1\n",
+-      "Vid diffin 0 AC 1 SIN (0 1u 10k 0 0)\n",
+-      ".op\n",
+-      "\n",
+-      "\n",
+-      "    \n",
+-      "    .control\n",
+-      "      dc Vcm 0 1.2 0.001        \n",
+-      "      wrdata output/output_dc.dat out  \n",
+-      "    .endc\n",
+-      "     .end\n",
+-      "\n",
+-      "\n",
+-      "ac_netlist: \n",
+-      ".title Basic amp\n",
+-      ".include 'ptm_90.txt'\n",
+-      ".param Vcm = 0.6\n",
+-      "M3 d3 in2 midp vdd pmos W=1u L=90n\n",
+-      "M4 d4 in1 midp vdd pmos W=1u L=90n\n",
+-      "M6 midp bias1 vdd vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M1 d1 in1 midn 0 nmos W=1u L=90n\n",
+-      "M2 d2 in2 midn 0 nmos W=1u L=90n\n",
+-      "M5 midn bias2 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M7 d1 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M8 d2 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M9 g7 bias3 d1 vdd pmos W=1u L=90n\n",
+-      "M10 d10 bias3 d2 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M15 g7 bias5 s15 0 nmos W=1u L=90n\n",
+-      "M16 s15 bias6 g7 vdd pmos W=1u L=90n\n",
+-      "M17 d10 bias5 s17 0 nmos W=1u L=90n\n",
+-      "M18 s17 bias6 d10 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M11 s15 bias4 d4 0 nmos W=1u L=90n\n",
+-      "M12 s17 bias4 d3 0 nmos W=1u L=90n\n",
+-      "M13 d4 s15 0 0 nmos W=1u L=90n\n",
+-      "M14 d3 s15 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M19 out d10 vdd vdd pmos W=1u L=90n\n",
+-      "M20 out s17 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "Cc1 out d10 5p\n",
+-      "Cc2 out s17 5p\n",
+-      "Cl out 0 10p \n",
+-      "Rl out 0 1k\n",
+-      "\n",
+-      "vbias1 bias1 0 DC 0.6\n",
+-      "vbias2 bias2 0 DC 0.6\n",
+-      "vbias3 bias3 0 DC 0.6\n",
+-      "vbias4 bias4 0 DC 0.6\n",
+-      "vbias5 bias5 0 DC 0.6\n",
+-      "vbias6 bias6 0 DC 0.6\n",
+-      "\n",
+-      "vdd vdd 0 1.2\n",
+-      "\n",
+-      "Vcm cm 0 DC {Vcm}\n",
+-      "Eidp cm in1 diffin 0 1\n",
+-      "Eidn cm in2 diffin 0 -1\n",
+-      "Vid diffin 0 AC 1 SIN (0 1u 10k 0 0)\n",
+-      ".op\n",
+-      "\n",
+-      "\n",
+-      "    \n",
+-      "    .control\n",
+-      "      dc Vcm 0 1.2 0.001        \n",
+-      "      wrdata output/output_dc.dat out  \n",
+-      "    .endc\n",
+-      "     \n",
+-      "      .control\n",
+-      "        ac dec 10 1 10G        \n",
+-      "        wrdata output/output_ac.dat out \n",
+-      "      .endc\n",
+-      "     .end\n",
+-      "\n",
+-      "\n",
+-      "NGspice output:\n",
+-      "Filtered output written to: output/vgscheck_output.txt\n",
+-      "NGspice output:\n",
+-      "0.17631716599999997\n",
+-      "input offset result: 0.17631716599999997\n",
+-      "NGspice output:\n",
+-      "0.308\n",
+-      "input common mode voltage result: 0.308\n",
+-      "gain = 35.995521630145355\n",
+-      "ac_gain result: 35.995521630145355\n",
+-      "tran gain = 33.22915449527885\n",
+-      "tran_gain result: 33.22915449527885\n",
+-      " \n",
+-      ".title Basic amp\n",
+-      ".include 'ptm_90.txt'\n",
+-      ".param Vcm = 0.6\n",
+-      "M3 d3 in2 midp vdd pmos W=1u L=90n\n",
+-      "M4 d4 in1 midp vdd pmos W=1u L=90n\n",
+-      "M6 midp bias1 vdd vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M1 d1 in1 midn 0 nmos W=1u L=90n\n",
+-      "M2 d2 in2 midn 0 nmos W=1u L=90n\n",
+-      "M5 midn bias2 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M7 d1 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M8 d2 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M9 g7 bias3 d1 vdd pmos W=1u L=90n\n",
+-      "M10 d10 bias3 d2 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M15 g7 bias5 s15 0 nmos W=1u L=90n\n",
+-      "M16 s15 bias6 g7 vdd pmos W=1u L=90n\n",
+-      "M17 d10 bias5 s17 0 nmos W=1u L=90n\n",
+-      "M18 s17 bias6 d10 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M11 s15 bias4 d4 0 nmos W=1u L=90n\n",
+-      "M12 s17 bias4 d3 0 nmos W=1u L=90n\n",
+-      "M13 d4 s15 0 0 nmos W=1u L=90n\n",
+-      "M14 d3 s15 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M19 out d10 vdd vdd pmos W=1u L=90n\n",
+-      "M20 out s17 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "Cc1 out d10 5p\n",
+-      "Cc2 out s17 5p\n",
+-      "Cl out 0 10p \n",
+-      "Rl out 0 1k\n",
+-      "\n",
+-      "vbias1 bias1 0 DC 0.6\n",
+-      "vbias2 bias2 0 DC 0.6\n",
+-      "vbias3 bias3 0 DC 0.6\n",
+-      "vbias4 bias4 0 DC 0.6\n",
+-      "vbias5 bias5 0 DC 0.6\n",
+-      "vbias6 bias6 0 DC 0.6\n",
+-      "\n",
+-      "vdd vdd 0 1.2\n",
+-      "\n",
+-      "Vin1 in1 0 DC {Vcm}\n",
+-      "\n",
+-      "\n",
+-      "Vin2 in2 0 DC 0.6\n",
+-      "R1 in in1 100k\n",
+-      "R2 in1 out 1000k\n",
+-      "\n",
+-      "\n",
+-      ".op\n",
+-      "\n",
+-      "\n",
+-      "    \n",
+-      "    \n",
+-      "     \n",
+-      "      \n",
+-      "     \n",
+-      "      \n",
+-      "     \n",
+-      "    .control\n",
+-      "      dc Vin1 0 1.2 0.00005\n",
+-      "      wrdata output/output_dc_ow.dat out in1\n",
+-      "    .endc\n",
+-      "    .end\n",
+-      "\n",
+-      "NGspice output:\n",
+-      "[0.00076    0.00075    0.00075    ... 0.00021279 0.00021279 0.0002128 ]\n",
+-      "First output: 0.239182696\n",
+-      "Last output: 0.0329637969\n",
+-      "output swing: 0.2062188991\n",
+-      "output swing result: 0.2062188991\n",
+-      "unity bandwidth = 501185.97507459\n",
+-      "unity bandwidth result: 501185.97507459\n",
+-      "phase margin: 86.55745601042373\n",
+-      "power = 0.0006841583358776979\n",
+-      "power: 0.0006841583358776979\n",
+-      " \n",
+-      ".title Basic amp\n",
+-      ".include 'ptm_90.txt'\n",
+-      ".param Vcm = 0.6\n",
+-      "M3 d3 in2 midp vdd pmos W=1u L=90n\n",
+-      "M4 d4 in1 midp vdd pmos W=1u L=90n\n",
+-      "M6 midp bias1 vdd vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M1 d1 in1 midn 0 nmos W=1u L=90n\n",
+-      "M2 d2 in2 midn 0 nmos W=1u L=90n\n",
+-      "M5 midn bias2 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M7 d1 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M8 d2 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M9 g7 bias3 d1 vdd pmos W=1u L=90n\n",
+-      "M10 d10 bias3 d2 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M15 g7 bias5 s15 0 nmos W=1u L=90n\n",
+-      "M16 s15 bias6 g7 vdd pmos W=1u L=90n\n",
+-      "M17 d10 bias5 s17 0 nmos W=1u L=90n\n",
+-      "M18 s17 bias6 d10 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M11 s15 bias4 d4 0 nmos W=1u L=90n\n",
+-      "M12 s17 bias4 d3 0 nmos W=1u L=90n\n",
+-      "M13 d4 s15 0 0 nmos W=1u L=90n\n",
+-      "M14 d3 s15 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M19 out d10 vdd vdd pmos W=1u L=90n\n",
+-      "M20 out s17 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "Cc1 out d10 5p\n",
+-      "Cc2 out s17 5p\n",
+-      "Cl out 0 10p \n",
+-      "Rl out 0 1k\n",
+-      "\n",
+-      "vbias1 bias1 0 DC 0.6\n",
+-      "vbias2 bias2 0 DC 0.6\n",
+-      "vbias3 bias3 0 DC 0.6\n",
+-      "vbias4 bias4 0 DC 0.6\n",
+-      "vbias5 bias5 0 DC 0.6\n",
+-      "vbias6 bias6 0 DC 0.6\n",
+-      "\n",
+-      "vdd vdd 0 1.2\n",
+-      "\n",
+-      "Vin1 in1 out DC {Vcm} AC 1\n",
+-      "\n",
+-      "\n",
+-      "Vin2 in2 0 DC {Vcm} AC 1 \n",
+-      "\n",
+-      "\n",
+-      ".op\n",
+-      "\n",
+-      "\n",
+-      "    \n",
+-      "    \n",
+-      "     \n",
+-      "      \n",
+-      "     \n",
+-      "      \n",
+-      "     \n",
+-      "    .control\n",
+-      "      set_numthread = 8\n",
+-      "      let start_vcm = 0\n",
+-      "      let stop_vcm = 1.25\n",
+-      "      let delta_vcm = 0.05\n",
+-      "      let vcm_act = start_vcm\n",
+-      "\n",
+-      "      while vcm_act <= stop_vcm\n",
+-      "        alter Vin1 vcm_act\n",
+-      "        alter Vin2 vcm_act\n",
+-      "        ac dec 10 1 10G\n",
+-      "        wrdata output/output_inrange_cmrr.dat out\n",
+-      "        set appendwrite\n",
+-      "        let vcm_act = vcm_act + delta_vcm \n",
+-      "      end\n",
+-      "    .endc\n",
+-      "    .end\n",
+-      "\n",
+-      "NGspice output:\n",
+-      "cmrr: 55.93358891662544, cmrr_max: 155.17724939992422\n",
+-      "NGspice output:\n",
+-      "-28.353581724865364\n",
+-      "[0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2]\n",
+-      "[(0.0, 1.2)]\n",
+-      "thd is -28.353581724865364\n",
+-      "-------------------------result---------------------------------\n",
+-      "Transistors below vth: vgs - vth value of m20: -0.0135\n",
+-      "vgs - vth value of m12: -0.2140\n",
+-      "vgs - vth value of m11: -0.2140\n",
+-      "vgs - vth value of m17: -0.2301\n",
+-      "vgs - vth value of m15: -0.2301\n",
+-      "vgs - vth value of m18: -0.4501\n",
+-      "vgs - vth value of m16: -0.4501\n",
+-      "vgs - vth value of m10: -0.1379\n",
+-      "vgs - vth value of m9: -0.1379,ac_gain is 35.995521630145355, tran_gain is 33.22915449527885, output swing is 0.2062188991, input offset is 0.17631716599999997, input common mode voltage range is 0.308, unity bandwidth is 501185.97507459, phase margin is 86.55745601042373, power is 0.0006841583358776979, cmrr is 55.93358891662544,cmrr_max is 155.17724939992422,thd is -28.353581724865364,\n",
+-      "-------------------------netlist---------------------------------\n",
+-      " \n",
+-      ".title Basic amp\n",
+-      ".include 'ptm_90.txt'\n",
+-      ".param Vcm = 0.6\n",
+-      "M3 d3 in2 midp vdd pmos W=1u L=90n\n",
+-      "M4 d4 in1 midp vdd pmos W=1u L=90n\n",
+-      "M6 midp bias1 vdd vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M1 d1 in1 midn 0 nmos W=1u L=90n\n",
+-      "M2 d2 in2 midn 0 nmos W=1u L=90n\n",
+-      "M5 midn bias2 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M7 d1 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M8 d2 g7 vdd vdd pmos W=1u L=90n\n",
+-      "M9 g7 bias3 d1 vdd pmos W=1u L=90n\n",
+-      "M10 d10 bias3 d2 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M15 g7 bias5 s15 0 nmos W=1u L=90n\n",
+-      "M16 s15 bias6 g7 vdd pmos W=1u L=90n\n",
+-      "M17 d10 bias5 s17 0 nmos W=1u L=90n\n",
+-      "M18 s17 bias6 d10 vdd pmos W=1u L=90n\n",
+-      "\n",
+-      "M11 s15 bias4 d4 0 nmos W=1u L=90n\n",
+-      "M12 s17 bias4 d3 0 nmos W=1u L=90n\n",
+-      "M13 d4 s15 0 0 nmos W=1u L=90n\n",
+-      "M14 d3 s15 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "M19 out d10 vdd vdd pmos W=1u L=90n\n",
+-      "M20 out s17 0 0 nmos W=1u L=90n\n",
+-      "\n",
+-      "Cc1 out d10 5p\n",
+-      "Cc2 out s17 5p\n",
+-      "Cl out 0 10p \n",
+-      "Rl out 0 1k\n",
+-      "\n",
+-      "vbias1 bias1 0 DC 0.6\n",
+-      "vbias2 bias2 0 DC 0.6\n",
+-      "vbias3 bias3 0 DC 0.6\n",
+-      "vbias4 bias4 0 DC 0.6\n",
+-      "vbias5 bias5 0 DC 0.6\n",
+-      "vbias6 bias6 0 DC 0.6\n",
+-      "\n",
+-      "vdd vdd 0 1.2\n",
+-      "\n",
+-      "Vcm cm 0 DC {Vcm}\n",
+-      "Eidp cm in1 diffin 0 1\n",
+-      "Eidn cm in2 diffin 0 -1\n",
+-      "Vid diffin 0 AC 1 SIN (0 1u 10k 0 0)\n",
+-      ".op\n",
+-      "\n",
+-      "\n",
+-      "    \n",
+-      "    .control\n",
+-      "      dc Vcm 0 1.2 0.001        \n",
+-      "      wrdata output/output_dc.dat out  \n",
+-      "    .endc\n",
+-      "     \n",
+-      "      .control\n",
+-      "        ac dec 10 1 10G        \n",
+-      "        wrdata output/output_ac.dat out \n",
+-      "      .endc\n",
+-      "     \n",
+-      "      .control\n",
+-      "        tran 50n 500u\n",
+-      "        wrdata output/output_tran.dat out I(vdd) in1\n",
+-      "      .endc\n",
+-      "     .end\n",
+-      "\n",
+-      "\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "print(\"----------------------function used-----------------------------\")\n",
+     "print(tool_chain)\n",
+@@ -2356,7 +1658,7 @@
+    "outputs": [],
+    "source": [
+     "def optimization(tools, target_values, sim_netlist):\n",
+-    "    max_iterations = 25\n",
++    "    max_iterations = env_max_iterations(25)  # [2026 patch]\n",
+     "    tolerance = 0.05  # 5% tolerance\n",
+     "    iteration = 0\n",
+     "    converged = False\n",
+@@ -2408,7 +1710,7 @@
+     "    target_values = target_values.replace(\"json\", \"\").strip()  # Remove the word \"json\" and any extra whitespace\n",
+     "\n",
+     "    # Step 2: Parse the JSON string into a dictionary\n",
+-    "    target_output = json.loads(target_values)\n",
++    "    target_output = json.loads(normalize_targets(target_values))  # [2026 patch] canonical target names\n",
+     "    for dict in target_output[\"target_values\"]:\n",
+     "        for key, value in dict.items():\n",
+     "            globals()[key] = value\n",
+@@ -2422,7 +1724,7 @@
+     "    output_swing_target = extract_number(globals().get('output_swing_target', '0')) if 'output_swing_target' in globals() else None\n",
+     "    pr_target = extract_number(globals().get('power_target', '0')) if 'power_target' in globals() else None\n",
+     "    cmrr_target = extract_number(globals().get('cmrr_target', '0')) if 'cmrr_target' in globals() else None\n",
+-    "    thd_target = -np.abs(extract_number(globals().get('thd_target', '0')) if 'thd_target' in globals() else None)\n",
++    "    thd_target = -np.abs(extract_number(globals().get('thd_target', '0'))) if 'thd_target' in globals() else None  # [2026 patch]\n",
+     "    icmr_target = extract_number(globals().get('input_common_mode_range_target', '0')) if 'input_common_mode_range_target' in globals() else None\n",
+     "\n",
+     "\n",
+@@ -2444,7 +1746,7 @@
+     "    \n",
+     "\n",
+     "    while iteration < max_iterations and not converged:\n",
+-    "        time.sleep(20)\n",
++    "        llm_sleep(20)\n",
+     "        with open(\"output/90nm/result_history.txt\", 'r') as f:\n",
+     "            previous_results = f.read()\n",
+     "        print(f\"----------------------iter = {iteration}-----------------------------\")\n",
+@@ -2460,7 +1762,7 @@
+     "        print(analysis)\n",
+     "        #analysis_content = analysis[\"text\"]\n",
+     "        ##########################analysis#######################\n",
+-    "        time.sleep(10)\n",
++    "        llm_sleep(10)\n",
+     "        optimising_prompt = f\"\"\" \n",
+     "            system:{optimising_system_prompt}\n",
+     "            circuit:{type_identified}\n",
+@@ -2471,7 +1773,7 @@
+     "        optimising = make_chat_completion_request(optimising_prompt)\n",
+     "        print(optimising)\n",
+     "        ###########################sizing/optimising######################\n",
+-    "        time.sleep(10)\n",
++    "        llm_sleep(10)\n",
+     "        sizing_prompt = f\"\"\" \n",
+     "        system:{sizing_SYSTEM_PROMPT}\n",
+     "        human: \n",
+@@ -2486,7 +1788,7 @@
+     "        modified_output = modified\n",
+     "        print(\"----------------------Modified-----------------------------\")\n",
+     "        print(modified_output)\n",
+-    "        time.sleep(10)\n",
++    "        llm_sleep(10)\n",
+     "        ###########################function calling######################\n",
+     "        print(\"------------------------result-----------------------------\")\n",
+     "        for tool_call in tools['tool_calls']:\n",
+@@ -2704,7 +2006,7 @@
+     "        results.append(result)  # Append the result of each run to the results list\n",
+     "        print(f\"Run {i + 1} result: {result}\")\n",
+     "        print(\"----------------------\\n\")    \n",
+-    "results = run_multiple_optimizations(target_values, sim_netlist)"
++    "results = run_multiple_optimizations(target_values, sim_netlist, num_runs=int(os.getenv('EESIZER_NUM_RUNS', '1')))  # [2026 patch]"
+    ]
+   },
+   {
+@@ -2727,7 +2029,7 @@
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "df = pd.read_csv('output/g13.csv')\n",
++    "df = pd.read_csv('output/90nm/g2_o3.csv')\n",
+     "df['batch'] = (df['iteration'] == 0).cumsum()\n",
+     "df['bw_output_dB'] = 20 * np.log10(df['ubw_output'] + 1e-9)\n",
+     "\n",
+diff --git a/agent_test_gpt/agent_4o.ipynb b/agent_test_gpt/agent_4o.ipynb
+index 432b6e5..434ab2a 100644
+--- a/agent_test_gpt/agent_4o.ipynb
++++ b/agent_test_gpt/agent_4o.ipynb
+@@ -10,53 +10,42 @@
+     "import numpy as np\n",
+     "import matplotlib.pyplot as plt\n",
+     "import re\n",
+-    "import boto3\n",
+     "import json\n",
+     "import os\n",
+     "import csv\n",
+-    "import time"
++    "import time\n",
++    "\n",
++    "# [2026 patch] central config (.env) for LLM provider/model/key, ngspice path, pacing\n",
++    "import sys, os\n",
++    "sys.path.insert(0, os.path.abspath('..'))\n",
++    "from eesizer_compat import (llm_chat, llm_tool_call, get_langchain_llm, describe_config,\n",
++    "                            parse_json_loose, normalize_targets, run_ngspice_batch,\n",
++    "                            ensure_dirs, mirror_models, llm_sleep, max_iterations as env_max_iterations)\n"
+    ]
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 2,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "import os\n",
+-    "import openai\n",
+-    "from openai import OpenAI\n",
+-    "#from openai.error import RateLimitError\n",
+-    "\n",
++    "# [2026 patch] was: OpenAI client with model_id=\"gpt-4o\" (retired) and CHATGPT_API_KEY.\n",
++    "# Same interface (llm.execute(prompt) -> {\"text\": ...}), model/provider now from .env.\n",
+     "class OpenAIGPT:\n",
+-    "    def __init__(self, model_id=\"gpt-4o\", api_key=os.getenv(\"CHATGPT_API_KEY\"), delay=30, max_retries=20, max_time=360, count_tokens=False):\n",
+-    "        self.model_id = model_id\n",
+-    "        self.client = OpenAI(\n",
+-    "            api_key=api_key\n",
+-    "        )\n",
++    "    def __init__(self, model_id=None, **kwargs):\n",
++    "        self.model_id = model_id  # None = LLM_MODEL from .env\n",
+     "\n",
+     "    def execute(self, prompt, max_tokens=4096):\n",
+-    "        chat_completion = self.client.chat.completions.create(\n",
+-    "            messages=[\n",
+-    "                {\n",
+-    "                    \"role\": \"user\",\n",
+-    "                    \"content\": prompt,\n",
+-    "                }\n",
+-    "            ],\n",
+-    "            model=self.model_id,\n",
+-    "        )\n",
+-    "\n",
+-    "        return {\n",
+-    "            \"text\": chat_completion.choices[0].message.content,\n",
+-    "            \"input_tokens\": chat_completion.usage.prompt_tokens,\n",
+-    "            \"output_tokens\": chat_completion.usage.completion_tokens\n",
+-    "        }\n",
+-    "llm = OpenAIGPT()"
++    "        text = llm_chat(prompt, stream=False, model=self.model_id)\n",
++    "        return {\"text\": text, \"input_tokens\": None, \"output_tokens\": None}\n",
++    "\n",
++    "cfg = describe_config()\n",
++    "llm = OpenAIGPT()\n"
+    ]
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 3,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -91,7 +80,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 4,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -128,12 +117,12 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 5,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+     "def get_tasks(tasks):\n",
+-    "    tasks_output = json.loads(tasks[\"text\"])\n",
++    "    tasks_output = parse_json_loose(tasks[\"text\"])  # [2026 patch]\n",
+     "    for question_dict in tasks_output[\"questions\"]:\n",
+     "        for key, value in question_dict.items():\n",
+     "            globals()[key] = value"
+@@ -155,7 +144,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 7,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -208,7 +197,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 9,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -248,7 +237,7 @@
+    "outputs": [],
+    "source": [
+     "def nodes_extract(node):\n",
+-    "    node_name =  json.loads(node[\"text\"])\n",
++    "    node_name = parse_json_loose(node[\"text\"])  # [2026 patch]\n",
+     "    print(node_name)\n",
+     "    input_nodes = []\n",
+     "    output_nodes = []\n",
+@@ -332,7 +321,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 14,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -382,7 +371,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 15,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -486,7 +475,7 @@
+     "        f.write(circuit)\n",
+     "\n",
+     "    try:\n",
+-    "        result = subprocess.run(['ngspice', '-b', 'netlist.cir'], capture_output=True, text=True)\n",
++    "        result = run_ngspice_batch('netlist.cir')  # [2026 patch]\n",
+     "        ngspice_output = result.stdout\n",
+     "    except Exception as e:\n",
+     "        ngspice_output = f\"Error running NGspice: {str(e)}\"\n",
+@@ -560,7 +549,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 16,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -598,7 +587,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 17,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -626,7 +615,7 @@
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "tool_chain = json.loads(tools[\"text\"])\n",
++    "tool_chain = parse_json_loose(tools[\"text\"])  # [2026 patch]\n",
+     "print(\"----------------------function used-----------------------------\")\n",
+     "print(tool_chain)\n",
+     "sim_output, sim_netlist = tool_calling(tool_chain)\n",
+@@ -645,7 +634,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 20,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -672,7 +661,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 21,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -715,7 +704,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 22,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -731,7 +720,7 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 23,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+@@ -768,12 +757,12 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 24,
++   "execution_count": null,
+    "metadata": {},
+    "outputs": [],
+    "source": [
+     "def optimization(target_values, sim_netlist):\n",
+-    "    max_iterations = 20\n",
++    "    max_iterations = env_max_iterations(20)  # [2026 patch]\n",
+     "    tolerance = 0.05  # 5% tolerance\n",
+     "    iteration = 0\n",
+     "    converged = False\n",
+@@ -787,7 +776,7 @@
+     "    bw_output_list = []\n",
+     "    pm_output_list = []\n",
+     "      \n",
+-    "    target_output = json.loads(target_values[\"text\"])\n",
++    "    target_output = json.loads(normalize_targets(target_values[\"text\"], keep_gain_target=True))  # [2026 patch]\n",
+     "    for dict in target_output[\"target_values\"]:\n",
+     "        for key, value in dict.items():\n",
+     "            globals()[key] = value\n",
+@@ -802,7 +791,7 @@
+     "\n",
+     "    sizing_Question = f\"Currently, {sim_output}. \" + sizing_question\n",
+     "    while iteration < max_iterations and not converged:\n",
+-    "        time.sleep(60)\n",
++    "        llm_sleep(60)\n",
+     "        print(f\"----------------------iter = {iteration}-----------------------------\")\n",
+     "        #print(f\"previous_results:{previous_results}\")\n",
+     "        ################################################\n",
+@@ -842,7 +831,7 @@
+     "        \"\"\"  \n",
+     "        modified_tools = llm.execute(prompt= opti_prompt)\n",
+     "        print(modified_tools)\n",
+-    "        tools = json.loads(modified_tools[\"text\"])\n",
++    "        tools = parse_json_loose(modified_tools[\"text\"])  # [2026 patch]\n",
+     "        print(\"----------------------tool use-----------------------------\")\n",
+     "        print(tools)\n",
+     "\n",
+@@ -950,8 +939,8 @@
+     "        results.append(result)  # Append the result of each run to the results list\n",
+     "        print(f\"Run {i + 1} result: {result}\")\n",
+     "        print(\"----------------------\\n\")\n",
+-    "        time.sleep(30)\n",
+-    "results = run_multiple_optimizations(target_values, sim_netlist)\n",
++    "        llm_sleep(30)\n",
++    "results = run_multiple_optimizations(target_values, sim_netlist, num_runs=int(os.getenv('EESIZER_NUM_RUNS', '1')))  # [2026 patch]\n",
+     "\n",
+     "# Print final summary of all runs\n",
+     "print(\"Summary of all optimization runs:\")"
+diff --git a/agent_test_gpt/agent_4omini.ipynb b/agent_test_gpt/agent_4omini.ipynb
+index 28bdf1a..5318801 100644
+--- a/agent_test_gpt/agent_4omini.ipynb
++++ b/agent_test_gpt/agent_4omini.ipynb
+@@ -11,11 +11,17 @@
+     "import numpy as np\n",
+     "import matplotlib.pyplot as plt\n",
+     "import re\n",
+-    "import boto3\n",
+     "import json\n",
+     "import os\n",
+     "import csv\n",
+-    "import time"
++    "import time\n",
++    "\n",
++    "# [2026 patch] central config (.env) for LLM provider/model/key, ngspice path, pacing\n",
++    "import sys, os\n",
++    "sys.path.insert(0, os.path.abspath('..'))\n",
++    "from eesizer_compat import (llm_chat, llm_tool_call, get_langchain_llm, describe_config,\n",
++    "                            parse_json_loose, normalize_targets, run_ngspice_batch,\n",
++    "                            ensure_dirs, mirror_models, llm_sleep, max_iterations as env_max_iterations)\n"
+    ]
+   },
+   {
+@@ -24,35 +30,18 @@
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "import os\n",
+-    "import openai\n",
+-    "from openai import OpenAI\n",
+-    "#from openai.error import RateLimitError\n",
+-    "\n",
++    "# [2026 patch] was: OpenAI client with model_id=\"gpt-4o-mini\" (retired) and CHATGPT_API_KEY.\n",
++    "# Same interface (llm.execute(prompt) -> {\"text\": ...}), model/provider now from .env.\n",
+     "class OpenAIGPT:\n",
+-    "    def __init__(self, model_id=\"gpt-4o-mini\", api_key=os.getenv(\"CHATGPT_API_KEY\"), delay=30, max_retries=20, max_time=360, count_tokens=False):\n",
+-    "        self.model_id = model_id\n",
+-    "        self.client = OpenAI(\n",
+-    "            api_key=api_key\n",
+-    "        )\n",
++    "    def __init__(self, model_id=None, **kwargs):\n",
++    "        self.model_id = model_id  # None = LLM_MODEL from .env\n",
+     "\n",
+     "    def execute(self, prompt, max_tokens=4096):\n",
+-    "        chat_completion = self.client.chat.completions.create(\n",
+-    "            messages=[\n",
+-    "                {\n",
+-    "                    \"role\": \"user\",\n",
+-    "                    \"content\": prompt,\n",
+-    "                }\n",
+-    "            ],\n",
+-    "            model=self.model_id,\n",
+-    "        )\n",
+-    "\n",
+-    "        return {\n",
+-    "            \"text\": chat_completion.choices[0].message.content,\n",
+-    "            \"input_tokens\": chat_completion.usage.prompt_tokens,\n",
+-    "            \"output_tokens\": chat_completion.usage.completion_tokens\n",
+-    "        }\n",
+-    "llm = OpenAIGPT()"
++    "        text = llm_chat(prompt, stream=False, model=self.model_id)\n",
++    "        return {\"text\": text, \"input_tokens\": None, \"output_tokens\": None}\n",
++    "\n",
++    "cfg = describe_config()\n",
++    "llm = OpenAIGPT()\n"
+    ]
+   },
+   {
+@@ -134,7 +123,7 @@
+    "outputs": [],
+    "source": [
+     "def get_tasks(tasks):\n",
+-    "    tasks_output = json.loads(tasks[\"text\"])\n",
++    "    tasks_output = parse_json_loose(tasks[\"text\"])  # [2026 patch]\n",
+     "    for question_dict in tasks_output[\"questions\"]:\n",
+     "        for key, value in question_dict.items():\n",
+     "            globals()[key] = value"
+@@ -249,7 +238,7 @@
+    "outputs": [],
+    "source": [
+     "def nodes_extract(node):\n",
+-    "    node_name =  json.loads(node[\"text\"])\n",
++    "    node_name = parse_json_loose(node[\"text\"])  # [2026 patch]\n",
+     "    print(node_name)\n",
+     "    input_nodes = []\n",
+     "    output_nodes = []\n",
+@@ -491,7 +480,7 @@
+     "        f.write(circuit)\n",
+     "\n",
+     "    try:\n",
+-    "        result = subprocess.run(['ngspice', '-b', 'netlist.cir'], capture_output=True, text=True)\n",
++    "        result = run_ngspice_batch('netlist.cir')  # [2026 patch]\n",
+     "        ngspice_output = result.stdout\n",
+     "    except Exception as e:\n",
+     "        ngspice_output = f\"Error running NGspice: {str(e)}\"\n",
+@@ -631,7 +620,7 @@
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "tool_chain = json.loads(tools[\"text\"])\n",
++    "tool_chain = parse_json_loose(tools[\"text\"])  # [2026 patch]\n",
+     "print(\"----------------------function used-----------------------------\")\n",
+     "print(tool_chain)\n",
+     "sim_output, sim_netlist = tool_calling(tool_chain)\n",
+@@ -778,7 +767,7 @@
+    "outputs": [],
+    "source": [
+     "def optimization(target_values, sim_netlist):\n",
+-    "    max_iterations = 20\n",
++    "    max_iterations = env_max_iterations(20)  # [2026 patch]\n",
+     "    tolerance = 0.05  # 5% tolerance\n",
+     "    iteration = 0\n",
+     "    converged = False\n",
+@@ -792,7 +781,7 @@
+     "    bw_output_list = []\n",
+     "    pm_output_list = []\n",
+     "      \n",
+-    "    target_output = json.loads(target_values[\"text\"])\n",
++    "    target_output = json.loads(normalize_targets(target_values[\"text\"], keep_gain_target=True))  # [2026 patch]\n",
+     "    for dict in target_output[\"target_values\"]:\n",
+     "        for key, value in dict.items():\n",
+     "            globals()[key] = value\n",
+@@ -807,7 +796,7 @@
+     "\n",
+     "    sizing_Question = f\"Currently, {sim_output}. \" + sizing_question\n",
+     "    while iteration < max_iterations and not converged:\n",
+-    "        time.sleep(60)\n",
++    "        llm_sleep(60)\n",
+     "        print(f\"----------------------iter = {iteration}-----------------------------\")\n",
+     "        #print(f\"previous_results:{previous_results}\")\n",
+     "        ################################################\n",
+@@ -847,7 +836,7 @@
+     "        \"\"\"  \n",
+     "        modified_tools = llm.execute(prompt= opti_prompt)\n",
+     "        print(modified_tools)\n",
+-    "        tools = json.loads(modified_tools[\"text\"])\n",
++    "        tools = parse_json_loose(modified_tools[\"text\"])  # [2026 patch]\n",
+     "        print(\"----------------------tool use-----------------------------\")\n",
+     "        print(tools)\n",
+     "\n",
+@@ -955,8 +944,8 @@
+     "        results.append(result)  # Append the result of each run to the results list\n",
+     "        print(f\"Run {i + 1} result: {result}\")\n",
+     "        print(\"----------------------\\n\")\n",
+-    "        time.sleep(30)\n",
+-    "results = run_multiple_optimizations(target_values, sim_netlist)\n",
++    "        llm_sleep(30)\n",
++    "results = run_multiple_optimizations(target_values, sim_netlist, num_runs=int(os.getenv('EESIZER_NUM_RUNS', '1')))  # [2026 patch]\n",
+     "\n",
+     "# Print final summary of all runs\n",
+     "print(\"Summary of all optimization runs:\")"
+@@ -972,7 +961,7 @@
+     "import numpy as np\n",
+     "import matplotlib.pyplot as plt\n",
+     "import matplotlib.ticker as ticker\n",
+-    "df = pd.read_csv('ota_results_history_4o.csv')\n",
++    "df = pd.read_csv('ota_results_history_mini.csv')\n",
+     "df['batch'] = (df['iteration'] == 0).cumsum()\n",
+     "\n",
+     "plt.figure(figsize=(6, 5))\n",
+diff --git a/agent_test_gpt/agent_gpt_openai.ipynb b/agent_test_gpt/agent_gpt_openai.ipynb
+index 08a168c..5b82c08 100644
+--- a/agent_test_gpt/agent_gpt_openai.ipynb
++++ b/agent_test_gpt/agent_gpt_openai.ipynb
+@@ -10,9 +10,7 @@
+     "import numpy as np\n",
+     "import matplotlib.pyplot as plt\n",
+     "import openai\n",
+-    "import requests\n",
+     "import re\n",
+-    "import boto3\n",
+     "import json\n",
+     "import os\n",
+     "import csv\n",
+@@ -20,7 +18,16 @@
+     "import shutil\n",
+     "import pandas as pd\n",
+     "from openai import OpenAI\n",
+-    "from scipy.fft import fft, fftfreq"
++    "from scipy.fft import fft, fftfreq\n",
++    "\n",
++    "# [2026 patch] central config (.env) for LLM provider/model/key, ngspice path, pacing\n",
++    "import sys, os\n",
++    "sys.path.insert(0, os.path.abspath('..'))\n",
++    "from eesizer_compat import (llm_chat, llm_tool_call, get_langchain_llm, describe_config,\n",
++    "                            parse_json_loose, normalize_targets, run_ngspice_batch,\n",
++    "                            ensure_dirs, mirror_models, llm_sleep, max_iterations as env_max_iterations)\n",
++    "ensure_dirs('output', 'output/90nm', 'output/90nm/netlist_cs_o3', 'output/netlist_g13')\n",
++    "mirror_models('output')\n"
+    ]
+   },
+   {
+@@ -29,18 +36,9 @@
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "from dotenv import load_dotenv\n",
+-    "import os\n",
+-    "\n",
+-    "# Load environment variables from .env file\n",
+-    "load_dotenv()\n",
+-    "\n",
+-    "# Access the API URL and API key\n",
+-    "#api_base_url = os.getenv('API_URL')\n",
+-    "api_key = os.getenv('OPENAI_API_KEY')\n",
+-    "\n",
+-    "#print(f\"API URL: {api_base_url}\")\n",
+-    "#print(f\"API Key: {api_key}\")"
++    "# [2026 patch] provider / model / API key now come from the .env file in the repo root\n",
++    "# (copy .env.example to .env).  Originally: model=\"o3-2025-04-16\" (chat) and model=\"gpt-4.1\" (tool call), OPENAI_API_KEY\n",
++    "cfg = describe_config()\n"
+    ]
+   },
+   {
+@@ -50,49 +48,14 @@
+    "outputs": [],
+    "source": [
+     "def make_chat_completion_request(prompt):\n",
+-    "    # The base URL for your local server (note the trailing slash)\n",
+-    "    #print(\"Generated API key:\", api_key)\n",
+-    "    \n",
+-    "    # Step 2: Configure OpenAI client to use your custom endpoint\n",
+-    "    #openai.base_url = api_base_url  # Ensure trailing slash here\n",
+-    "    #openai.api_key = api_key\n",
+-    "    client = OpenAI()\n",
+-    "\n",
+-    "    # Optional: If you need to pass organization or project headers, you can do so.\n",
+-    "    # For example:\n",
+-    "    # openai.organization = \"YOUR_ORG_ID\"\n",
+-    "    # openai.default_project = \"YOUR_PROJECT_ID\"\n",
+-    "\n",
+-    "    # Step 3: Call the Chat Completions API with streaming enabled\n",
++    "    # [2026 patch] was: OpenAI client with a hard-coded, now retired model (model=\"o3-2025-04-16\" (chat) and model=\"gpt-4.1\" (tool call), OPENAI_API_KEY).\n",
++    "    # Model, provider and optional temperature/reasoning settings now come from .env.\n",
+     "    print(\"Making ChatCompletion request with streaming enabled...\")\n",
+     "    try:\n",
+-    "        response = client.chat.completions.create(\n",
+-    "            # model=\"anthropic.claude-3-haiku-20240307-v1:0\",\n",
+-    "            # model=\"gpt-4o-mini\",\n",
+-    "            #model=\"gemini-2.0-flash-001\",\n",
+-    "            # model=\"gpt-4.1\",\n",
+-    "            model=\"o3-2025-04-16\",\n",
+-    "            #model= \"gpt-oss-120b\",\n",
+-    "            #reasoning={\"effort\": \"medium\"},\n",
+-    "            messages=[{\"role\": \"user\", \"content\": prompt}],\n",
+-    "            temperature=1,\n",
+-    "            stream=True,\n",
+-    "            max_completion_tokens=20000,\n",
+-    "        )\n",
++    "        return \" \" + llm_chat(prompt)\n",
+     "    except Exception as e:\n",
+     "        print(\"Error making API call:\", e)\n",
+-    "        return\n",
+-    "    \n",
+-    "    generated_content = \" \"\n",
+-    "    print(\"Streaming response:\")\n",
+-    "    for chunk in response:\n",
+-    "        # Each 'chunk' is a dict similar to what the OpenAI API returns.\n",
+-    "        if chunk.choices[0].delta.content is not None:\n",
+-    "            content = chunk.choices[0].delta.content\n",
+-    "            print(content, end=\"\")\n",
+-    "            generated_content += content\n",
+-    "\n",
+-    "    return generated_content"
++    "        raise\n"
+    ]
+   },
+   {
+@@ -108,7 +71,6 @@
+     "    # Step 2: Configure OpenAI client to use your custom endpoint\n",
+     "    #openai.base_url = api_base_url  # Ensure trailing slash here\n",
+     "    #openai.api_key = api_key\n",
+-    "    client = OpenAI()\n",
+     "\n",
+     "    # Optional: If you need to pass organization or project headers, you can do so.\n",
+     "    # For example:\n",
+@@ -156,23 +118,10 @@
+     "        }\n",
+     "    ]\n",
+     "\n",
+-    "    try:\n",
+-    "        response = client.chat.completions.create(\n",
+-    "            model=\"gpt-4.1\",\n",
+-    "            #model=\"o3-2025-04-16\",\n",
+-    "            messages=[{\"role\": \"user\", \"content\": prompt}],\n",
+-    "            temperature=1,\n",
+-    "            stream=False,\n",
+-    "            tools=tools,\n",
+-    "            tool_choice=\"required\"\n",
+-    "        )\n",
+-    "    except Exception as e:\n",
+-    "        print(\"Error making API call:\", e)\n",
+-    "        return\n",
++    "    # [2026 patch] tool call through eesizer_compat (Responses API / chat tools / JSON fallback)\n",
++    "    response = llm_tool_call(prompt, tools)\n",
+     "    \n",
+     "    # Step 4: Print the complete JSON response.\n",
+-    "    print(\"Non-streaming response:\")\n",
+-    "    print(response)\n",
+     "\n",
+     "    return response"
+    ]
+@@ -323,7 +272,7 @@
+     "        print(tasks)\n",
+     "\n",
+     "        # Step 3: Parse the JSON string into a dictionary\n",
+-    "        tasks_output = json.loads(tasks)\n",
++    "        tasks_output = parse_json_loose(tasks)  # [2026 patch]\n",
+     "\n",
+     "        # Step 4: Process the questions\n",
+     "        for question_dict in tasks_output[\"questions\"]:\n",
+@@ -417,7 +366,7 @@
+     "        nodes = nodes.replace(\"json\", \"\").strip()  # Remove the word \"json\" and any extra whitespace\n",
+     "\n",
+     "        # Step 2: Parse the JSON string into a dictionary\n",
+-    "        node_name = json.loads(nodes)  # Use json.loads() for parsing strings\n",
++    "        node_name = parse_json_loose(nodes)  # [2026 patch]  # Use json.loads() for parsing strings\n",
+     "\n",
+     "        # Step 3: Initialize lists to store input nodes, output nodes, and source names\n",
+     "        input_nodes = []\n",
+@@ -593,20 +542,9 @@
+   },
+   {
+    "cell_type": "code",
+-   "execution_count": 1,
++   "execution_count": null,
+    "metadata": {},
+-   "outputs": [
+-    {
+-     "name": "stderr",
+-     "output_type": "stream",
+-     "text": [
+-      "<>:434: SyntaxWarning: invalid escape sequence '\\.'\n",
+-      "<>:434: SyntaxWarning: invalid escape sequence '\\.'\n",
+-      "/tmp/ipykernel_1435233/2840390808.py:434: SyntaxWarning: invalid escape sequence '\\.'\n",
+-      "  \"\"\"def thd_input_range(filename):\n"
+-     ]
+-    }
+-   ],
++   "outputs": [],
+    "source": [
+     "from scipy.signal import find_peaks\n",
+     "Gain_init = None\n",
+@@ -1349,7 +1287,7 @@
+     "        f.write(circuit)\n",
+     "\n",
+     "    try:\n",
+-    "        result = subprocess.run(['/home/chang/Documents/test/ngspice-44.2/release/src/ngspice', '-b', f'output/{filename}.cir'], capture_output=True, text=True)\n",
++    "        result = run_ngspice_batch(f'output/{filename}.cir')  # [2026 patch] was a hard-coded Linux path\n",
+     "        ngspice_output = result.stdout\n",
+     "        with open(output_file, \"w\") as f:\n",
+     "            f.write(ngspice_output)\n",
+@@ -1755,7 +1693,7 @@
+    "outputs": [],
+    "source": [
+     "def optimization(tools, target_values, sim_netlist):\n",
+-    "    max_iterations = 25\n",
++    "    max_iterations = env_max_iterations(25)  # [2026 patch]\n",
+     "    tolerance = 0.05  # 5% tolerance\n",
+     "    iteration = 0\n",
+     "    converged = False\n",
+@@ -1807,7 +1745,7 @@
+     "    target_values = target_values.replace(\"json\", \"\").strip()  # Remove the word \"json\" and any extra whitespace\n",
+     "\n",
+     "    # Step 2: Parse the JSON string into a dictionary\n",
+-    "    target_output = json.loads(target_values)\n",
++    "    target_output = json.loads(normalize_targets(target_values))  # [2026 patch] canonical target names\n",
+     "    for dict in target_output[\"target_values\"]:\n",
+     "        for key, value in dict.items():\n",
+     "            globals()[key] = value\n",
+@@ -1821,7 +1759,7 @@
+     "    output_swing_target = extract_number(globals().get('output_swing_target', '0')) if 'output_swing_target' in globals() else None\n",
+     "    pr_target = extract_number(globals().get('power_target', '0')) if 'power_target' in globals() else None\n",
+     "    cmrr_target = extract_number(globals().get('cmrr_target', '0')) if 'cmrr_target' in globals() else None\n",
+-    "    thd_target = -np.abs(extract_number(globals().get('thd_target', '0')) if 'thd_target' in globals() else None)\n",
++    "    thd_target = -np.abs(extract_number(globals().get('thd_target', '0'))) if 'thd_target' in globals() else None  # [2026 patch]\n",
+     "    icmr_target = extract_number(globals().get('input_common_mode_range_target', '0')) if 'input_common_mode_range_target' in globals() else None\n",
+     "\n",
+     "\n",
+@@ -1843,7 +1781,7 @@
+     "    \n",
+     "\n",
+     "    while iteration < max_iterations and not converged:\n",
+-    "        time.sleep(20)\n",
++    "        llm_sleep(20)\n",
+     "        with open(\"output/90nm/result_history.txt\", 'r') as f:\n",
+     "            previous_results = f.read()\n",
+     "        print(f\"----------------------iter = {iteration}-----------------------------\")\n",
+@@ -1859,7 +1797,7 @@
+     "        print(analysis)\n",
+     "        #analysis_content = analysis[\"text\"]\n",
+     "        ##########################analysis#######################\n",
+-    "        time.sleep(10)\n",
++    "        llm_sleep(10)\n",
+     "        optimising_prompt = f\"\"\" \n",
+     "            system:{optimising_system_prompt}\n",
+     "            circuit:{type_identified}\n",
+@@ -1870,7 +1808,7 @@
+     "        optimising = make_chat_completion_request(optimising_prompt)\n",
+     "        print(optimising)\n",
+     "        ###########################sizing/optimising######################\n",
+-    "        time.sleep(10)\n",
++    "        llm_sleep(10)\n",
+     "        sizing_prompt = f\"\"\" \n",
+     "        system:{sizing_SYSTEM_PROMPT}\n",
+     "        human: \n",
+@@ -1885,7 +1823,7 @@
+     "        modified_output = modified\n",
+     "        print(\"----------------------Modified-----------------------------\")\n",
+     "        print(modified_output)\n",
+-    "        time.sleep(10)\n",
++    "        llm_sleep(10)\n",
+     "        ###########################function calling######################\n",
+     "        print(\"------------------------result-----------------------------\")\n",
+     "        for tool_call in tools['tool_calls']:\n",
+@@ -2103,7 +2041,7 @@
+     "        results.append(result)  # Append the result of each run to the results list\n",
+     "        print(f\"Run {i + 1} result: {result}\")\n",
+     "        print(\"----------------------\\n\")    \n",
+-    "results = run_multiple_optimizations(target_values, sim_netlist)"
++    "results = run_multiple_optimizations(target_values, sim_netlist, num_runs=int(os.getenv('EESIZER_NUM_RUNS', '1')))  # [2026 patch]"
+    ]
+   },
+   {
+diff --git a/eesizer_compat.py b/eesizer_compat.py
+new file mode 100644
+index 0000000..ea47a97
+--- /dev/null
++++ b/eesizer_compat.py
+@@ -0,0 +1,655 @@
++"""
++eesizer_compat.py  --  single configuration point for the patched EEsizer notebooks.
++
++Added in the 2026 patch set (not part of the original authors' code).
++
++Everything that was hard-coded in the original notebooks (LLM provider, model
++names, API keys, the ngspice path, sleep times between API calls, number of
++iterations) is now read from environment variables, normally set in a `.env`
++file in the repository root (copy `.env.example` to `.env`).
++
++Supported providers (all through the OpenAI-compatible API, `pip install openai`):
++    openai      https://api.openai.com/v1                              (OPENAI_API_KEY)
++    gemini      https://generativelanguage.googleapis.com/v1beta/openai/ (GEMINI_API_KEY)
++    groq        https://api.groq.com/openai/v1                         (GROQ_API_KEY)
++    anthropic   https://api.anthropic.com/v1/  (OpenAI-compatible layer) (ANTHROPIC_API_KEY)
++    openrouter  https://openrouter.ai/api/v1                           (OPENROUTER_API_KEY)
++    ollama      http://localhost:11434/v1                              (no key needed)
++    custom      any OpenAI-compatible URL given in LLM_BASE_URL
++    mock        offline fake LLM for a dry run of the whole pipeline (no key, no cost)
++"""
++from __future__ import annotations
++
++import ast
++import json
++import os
++import re
++import shutil
++import subprocess
++import sys
++import time
++from types import SimpleNamespace
++
++try:
++    from dotenv import load_dotenv, find_dotenv
++    # search upward from the notebook's working directory for a .env file
++    load_dotenv(find_dotenv(usecwd=True), override=False)
++except Exception:  # python-dotenv is optional
++    pass
++
++# --------------------------------------------------------------------------------------
++# Provider presets
++# --------------------------------------------------------------------------------------
++PROVIDERS = {
++    #            base_url                                                   key env var            default model
++    "openai":     ("https://api.openai.com/v1",                              "OPENAI_API_KEY",      "gpt-6-luna"),
++    "gemini":     ("https://generativelanguage.googleapis.com/v1beta/openai/", "GEMINI_API_KEY",    "gemini-3.6-flash"),
++    "groq":       ("https://api.groq.com/openai/v1",                         "GROQ_API_KEY",        "openai/gpt-oss-120b"),
++    "openrouter": ("https://openrouter.ai/api/v1",                           "OPENROUTER_API_KEY",  "google/gemma-4-31b-it:free"),
++    "anthropic":  ("https://api.anthropic.com/v1/",                          "ANTHROPIC_API_KEY",   "claude-sonnet-5-5"),
++    "ollama":     ("http://localhost:11434/v1",                              None,                  "qwen3"),
++    "custom":     (None,                                                     None,                  None),
++    "mock":       (None,                                                     None,                  "mock-llm"),
++}
++
++
++def _env(name, default=None):
++    v = os.getenv(name)
++    return v if v not in (None, "") else default
++
++
++def llm_config():
++    """Return the active LLM configuration (read fresh from the environment)."""
++    provider = _env("LLM_PROVIDER", "openai").lower()
++    if provider not in PROVIDERS:
++        raise ValueError(f"LLM_PROVIDER={provider!r} unknown. Use one of {list(PROVIDERS)}")
++    base_url, key_var, default_model = PROVIDERS[provider]
++    base_url = _env("LLM_BASE_URL", base_url)
++    api_key = _env("LLM_API_KEY") or (os.getenv(key_var) if key_var else None)
++    if provider == "openai" and not api_key:
++        api_key = _env("CHATGPT_API_KEY")          # name used by the original 4o notebooks
++    if provider in ("ollama", "custom") and not api_key:
++        api_key = "not-needed"
++    model = _env("LLM_MODEL", default_model)
++    cfg = SimpleNamespace(
++        provider=provider,
++        base_url=base_url,
++        api_key=api_key,
++        model=model,
++        tool_model=_env("LLM_TOOL_MODEL", model),     # model used for the function-calling step
++        temperature=_env("LLM_TEMPERATURE"),           # None = do not send (needed for reasoning models)
++        reasoning_effort=_env("LLM_REASONING_EFFORT"),  # e.g. none/low/medium/high (optional)
++        max_tokens=_env("LLM_MAX_TOKENS"),             # None = provider default
++        tool_mode=_env("LLM_TOOL_MODE", "auto").lower(),  # auto | chat | responses | json
++        stream=_env("LLM_STREAM", "1") not in ("0", "false", "False"),
++        max_retries=int(_env("LLM_MAX_RETRIES", "6")),
++        timeout=float(_env("LLM_TIMEOUT", "600")),
++    )
++    return cfg
++
++
++def describe_config():
++    c = llm_config()
++    key = c.api_key or ""
++    masked = (key[:4] + "..." + key[-4:]) if len(key) > 12 else ("set" if key else "NOT SET")
++    print(f"[eesizer_compat] provider={c.provider} model={c.model} tool_model={c.tool_model} "
++          f"base_url={c.base_url} api_key={masked} tool_mode={c.tool_mode}")
++    print(f"[eesizer_compat] ngspice={ngspice_path()}  max_iter={max_iterations(None)}  "
++          f"sleep_scale={sleep_scale()}")
++    if os.name == "nt" and not sys.flags.utf8_mode:
++        print("[eesizer_compat] NOTE: on Windows set PYTHONUTF8=1 (see RUN_ON_WINDOWS.md) so that "
++              "netlists containing non-ASCII characters from the LLM (e.g. 'µ') can be written.")
++    if c.provider not in ("mock", "ollama", "custom") and not c.api_key:
++        print("[eesizer_compat] WARNING: no API key found. Put it in .env (see .env.example).")
++    return c
++
++
++_client_cache = {}
++
++
++def _client():
++    from openai import OpenAI
++    c = llm_config()
++    k = (c.base_url, c.api_key, c.max_retries, c.timeout)
++    if k not in _client_cache:
++        kwargs = dict(api_key=c.api_key, max_retries=c.max_retries, timeout=c.timeout)
++        if c.base_url:
++            kwargs["base_url"] = c.base_url
++        _client_cache[k] = OpenAI(**kwargs)
++    return _client_cache[k]
++
++
++# --------------------------------------------------------------------------------------
++# Optional request parameters.  Current reasoning models (OpenAI GPT-6.x, o-series,
++# many Gemini/Groq reasoning models) reject `temperature`, `max_tokens` etc., so we only
++# send them when explicitly configured, and drop them automatically if the API says
++# they are unsupported.
++# --------------------------------------------------------------------------------------
++def _optional_params(c):
++    p = {}
++    if c.temperature is not None:
++        p["temperature"] = float(c.temperature)
++    if c.reasoning_effort:
++        p["reasoning_effort"] = c.reasoning_effort
++    if c.max_tokens:
++        p["max_completion_tokens"] = int(c.max_tokens)
++    return p
++
++
++_UNSUPPORTED_HINTS = ("unsupported", "not supported", "unrecognized", "unknown parameter",
++                      "invalid parameter", "does not support", "extra inputs")
++
++
++def _create_with_param_fallback(fn, base_kwargs, optional):
++    """Call fn(**base_kwargs, **optional); on a 400 about a parameter, drop it and retry."""
++    import openai
++    optional = dict(optional)
++    while True:
++        try:
++            return fn(**base_kwargs, **optional)
++        except openai.BadRequestError as e:
++            msg = str(e).lower()
++            dropped = False
++            for name in list(optional):
++                if name in msg or (name == "max_completion_tokens" and "max_tokens" in msg):
++                    print(f"[eesizer_compat] provider rejected '{name}', retrying without it")
++                    optional.pop(name)
++                    dropped = True
++                    break
++            if not dropped and optional and any(h in msg for h in _UNSUPPORTED_HINTS):
++                print(f"[eesizer_compat] provider rejected optional params {list(optional)}, retrying without them")
++                optional = {}
++                dropped = True
++            if not dropped:
++                raise
++
++
++# --------------------------------------------------------------------------------------
++# Plain text chat  (used by every notebook)
++# --------------------------------------------------------------------------------------
++def llm_chat_messages(messages, stream=None, model=None):
++    """messages: list of {"role": "system"|"user"|"assistant", "content": str}. Returns text."""
++    c = llm_config()
++    if c.provider == "mock":
++        out = mock_reply(messages)
++        print(out)
++        return out
++    stream = c.stream if stream is None else stream
++    client = _client()
++    base = dict(model=model or c.model, messages=messages, stream=stream)
++    resp = _create_with_param_fallback(client.chat.completions.create, base, _optional_params(c))
++    if not stream:
++        text = resp.choices[0].message.content or ""
++        print(text)
++        return text
++    text = ""
++    for chunk in resp:
++        if not getattr(chunk, "choices", None):
++            continue
++        delta = chunk.choices[0].delta
++        piece = getattr(delta, "content", None)
++        if piece:
++            print(piece, end="", flush=True)
++            text += piece
++    print()
++    return text
++
++
++def llm_chat(prompt, stream=None, model=None):
++    """Single user-message chat, exactly like the original notebooks did it."""
++    return llm_chat_messages([{"role": "user", "content": prompt}], stream=stream, model=model)
++
++
++# --------------------------------------------------------------------------------------
++# Function / tool calling  (used by the gpt_openai and gemini notebooks)
++# Returns an object shaped like an OpenAI chat-completion response, so the original
++# `extract_tool_data(tool)` code (tool.choices[0].message.tool_calls[i].function.arguments)
++# keeps working regardless of which API path was used.
++# --------------------------------------------------------------------------------------
++def _fake_completion(arg_list, name="universal_circuit_tool"):
++    calls = [SimpleNamespace(id=f"call_{i}", type="function",
++                             function=SimpleNamespace(name=name, arguments=json.dumps(a)))
++             for i, a in enumerate(arg_list)]
++    msg = SimpleNamespace(role="assistant", content=None, tool_calls=calls)
++    return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="tool_calls")])
++
++
++def _tool_via_chat(prompt, tools, c):
++    base = dict(model=c.tool_model, messages=[{"role": "user", "content": prompt}],
++                tools=tools, tool_choice="required", stream=False)
++    opt = _optional_params(c)
++    # OpenAI GPT-6 Luna only allows function calling in Chat Completions with reasoning_effort=none
++    if c.provider == "openai" and "reasoning_effort" not in opt:
++        opt["reasoning_effort"] = "none"
++    import openai
++    try:
++        resp = _create_with_param_fallback(_client().chat.completions.create, base, opt)
++    except openai.BadRequestError as e:
++        if "tool_choice" not in str(e).lower() and "forced" not in str(e).lower():
++            raise
++        print("[eesizer_compat] provider rejected tool_choice='required', retrying with 'auto'")
++        base["tool_choice"] = "auto"
++        resp = _create_with_param_fallback(_client().chat.completions.create, base, opt)
++    if not resp.choices or not resp.choices[0].message.tool_calls:
++        raise RuntimeError("model returned no tool calls")
++    return resp
++
++
++def _tool_via_responses(prompt, tools, c):
++    rtools = []
++    for t in tools:
++        f = t["function"]
++        rtools.append({"type": "function", "name": f["name"], "description": f.get("description", ""),
++                       "parameters": f.get("parameters", {"type": "object", "properties": {}})})
++    base = dict(model=c.tool_model, input=prompt, tools=rtools, tool_choice="required")
++    opt = {}
++    if c.reasoning_effort:
++        opt["reasoning"] = {"effort": c.reasoning_effort}
++    resp = _create_with_param_fallback(_client().responses.create, base, opt)
++    args = []
++    for item in resp.output:
++        if getattr(item, "type", None) == "function_call":
++            try:
++                args.append(json.loads(item.arguments))
++            except Exception:
++                args.extend(json.loads("[" + item.arguments.replace("}{", "},{") + "]"))
++    if not args:
++        raise RuntimeError("model returned no function calls")
++    return _fake_completion(args, rtools[0]["name"])
++
++
++def _tool_via_json(prompt, tools, c):
++    """Fallback for models/providers without tool calling: ask for the calls as JSON text."""
++    schema = json.dumps(tools[0]["function"]["parameters"], indent=1)
++    p = (prompt + "\n\nYou must answer ONLY with a JSON object of the form "
++         '{"tool_calls": [ {...arguments...}, {...} ]} where every element is one call of the tool '
++         f"'{tools[0]['function']['name']}' with arguments matching this JSON schema:\n{schema}\n"
++         "Make one call per analysis_type that is needed. No explanation, no markdown.")
++    text = llm_chat(p, stream=False, model=c.tool_model)
++    data = parse_json_loose(text)
++    calls = data.get("tool_calls", data) if isinstance(data, dict) else data
++    if isinstance(calls, dict):
++        calls = [calls]
++    calls = [x.get("arguments", x) if isinstance(x, dict) else x for x in calls]
++    return _fake_completion(calls, tools[0]["function"]["name"])
++
++
++_SIM_OF_ANALYSIS = {"ac_gain": "ac", "bandwidth": "ac", "unity_bandwidth": "ac", "phase_margin": "ac",
++                    "cmrr_tran": "ac", "output_swing": "dc", "offset": "dc", "ICMR": "dc", "icmr": "dc",
++                    "tran_gain": "transient", "power": "transient", "thd_input_range": "transient"}
++
++
++def _normalize_tool_args(resp):
++    """The original parser needs 'simulation_type' AND 'simulation_tool' in every call
++    (KeyError otherwise), but the schema marks nothing as required and newer models often
++    omit fields.  Fill in what is missing; drop calls that carry no information."""
++    fixed = []
++    for tc in resp.choices[0].message.tool_calls:
++        try:
++            a = json.loads(tc.function.arguments)
++        except Exception:
++            fixed.append(tc)
++            continue
++        items = a if isinstance(a, list) else [a]
++        for d in items:
++            if not isinstance(d, dict):
++                continue
++            d = dict(d)
++            name = d.pop("name", None)
++            if name and "analysis_type" not in d and "simulation_type" not in d:
++                if name.endswith("_simulation"):
++                    d["simulation_type"] = {"trans": "transient"}.get(name.split("_")[0], name.split("_")[0])
++                elif name != "run_ngspice":
++                    d["analysis_type"] = name
++            if "analysis_type" in d and isinstance(d["analysis_type"], str) and "simulation_type" not in d:
++                first = d["analysis_type"].split(",")[0].strip()
++                d["simulation_type"] = _SIM_OF_ANALYSIS.get(first, "ac")
++            if "simulation_type" not in d:
++                continue
++            d.setdefault("simulation_tool", "run_ngspice")
++            fixed.append(SimpleNamespace(id=tc.id, type="function",
++                                         function=SimpleNamespace(name=tc.function.name, arguments=json.dumps(d))))
++    resp.choices[0].message.tool_calls = fixed
++    return resp
++
++
++def llm_tool_call(prompt, tools):
++    return _normalize_tool_args(_llm_tool_call(prompt, tools))
++
++
++def _llm_tool_call(prompt, tools):
++    c = llm_config()
++    if c.provider == "mock":
++        resp = _fake_completion(mock_tool_args(prompt), tools[0]["function"]["name"])
++        print("Non-streaming response (mock):")
++        print([tc.function.arguments for tc in resp.choices[0].message.tool_calls])
++        return resp
++    mode = c.tool_mode
++    if mode == "auto":
++        order = ["responses", "chat", "json"] if c.provider == "openai" else ["chat", "json"]
++    else:
++        order = [mode] + [m for m in ("chat", "json") if m != mode]
++    last = None
++    for m in order:
++        try:
++            fn = {"chat": _tool_via_chat, "responses": _tool_via_responses, "json": _tool_via_json}[m]
++            resp = fn(prompt, tools, c)
++            print(f"Non-streaming response (tool mode = {m}):")
++            print([tc.function.arguments for tc in resp.choices[0].message.tool_calls])
++            return resp
++        except Exception as e:  # try the next strategy
++            print(f"[eesizer_compat] tool mode '{m}' failed: {e}")
++            last = e
++    raise RuntimeError(f"All tool-calling strategies failed: {last}")
++
++
++# --------------------------------------------------------------------------------------
++# LangChain adapter (replaces ChatBedrock in the Claude notebook)
++# --------------------------------------------------------------------------------------
++def get_langchain_llm():
++    from langchain_core.messages import AIMessage
++    from langchain_core.runnables import RunnableLambda
++
++    def _role(m):
++        t = getattr(m, "type", "human")
++        return {"system": "system", "ai": "assistant"}.get(t, "user")
++
++    def _invoke(prompt_value):
++        msgs = prompt_value.to_messages() if hasattr(prompt_value, "to_messages") else prompt_value
++        if isinstance(msgs, str):
++            msgs = [{"role": "user", "content": msgs}]
++        else:
++            msgs = [{"role": _role(m), "content": m.content} for m in msgs]
++        if _env("LLM_NO_SYSTEM_ROLE") == "1":   # some providers/models reject system messages
++            merged = "\n\n".join(f"{m['role']}: {m['content']}" for m in msgs)
++            msgs = [{"role": "user", "content": merged}]
++        return AIMessage(content=llm_chat_messages(msgs, stream=False))
++
++    return RunnableLambda(_invoke)
++
++
++# --------------------------------------------------------------------------------------
++# Robust JSON parsing of LLM answers (new models like to wrap JSON in ```json fences,
++# add a sentence before it, or use single quotes)
++# --------------------------------------------------------------------------------------
++def parse_json_loose(text):
++    if hasattr(text, "content"):
++        text = text.content
++    if isinstance(text, dict):
++        text = text.get("text", text)
++    if not isinstance(text, str):
++        return text
++    s = text.strip()
++    m = re.search(r"```(?:json|JSON)?\s*(.*?)```", s, re.S)
++    if m:
++        s = m.group(1).strip()
++    for candidate in (s, _outer_json(s)):
++        if not candidate:
++            continue
++        try:
++            return json.loads(candidate)
++        except Exception:
++            pass
++        try:
++            return ast.literal_eval(candidate)
++        except Exception:
++            pass
++    raise ValueError(f"Could not parse JSON from LLM output:\n{text[:500]}")
++
++
++def _outer_json(s):
++    starts = [i for i in (s.find("{"), s.find("[")) if i >= 0]
++    if not starts:
++        return None
++    i = min(starts)
++    close = "}" if s[i] == "{" else "]"
++    j = s.rfind(close)
++    return s[i:j + 1] if j > i else None
++
++
++# Target names the optimisation loop looks up in globals(); models sometimes invent
++# other names, which would silently disable that target.  Map common aliases.
++TARGET_ALIASES = {
++    "ac_gain_target": ["gain_target", "dc_gain_target", "ac_gain", "open_loop_gain_target", "small_signal_gain_target"],
++    "transient_gain_target": ["tran_gain_target", "transient_gain", "large_signal_gain_target"],
++    "output_swing_target": ["swing_target", "output_voltage_swing_target", "output_swing"],
++    "input_offset_target": ["offset_target", "input_offset_voltage_target", "offset_voltage_target", "input_offset"],
++    "input_common_mode_range_target": ["icmr_target", "input_common_mode_voltage_range_target", "common_mode_range_target", "input_cm_range_target", "ICMR_target"],
++    "unity_bandwidth_target": ["unity_gain_bandwidth_target", "ugbw_target", "ugb_target", "unity_bandwidth", "gbw_target"],
++    "bandwidth_target": ["bw_target", "3db_bandwidth_target"],
++    "phase_margin_target": ["pm_target", "phase_margin"],
++    "power_target": ["power_consumption_target", "power"],
++    "cmrr_target": ["common_mode_rejection_ratio_target", "CMRR_target", "cmrr"],
++    "thd_target": ["total_harmonic_distortion_target", "THD_target", "thd"],
++}
++
++
++def normalize_targets(target_values_text, keep_gain_target=False):
++    """Parse the target-value answer and return JSON text with canonical key names.
++    keep_gain_target=True for the 4o / 4o-mini notebooks that use 'gain_target'."""
++    data = parse_json_loose(target_values_text)
++    items = data.get("target_values", data) if isinstance(data, dict) else data
++    if isinstance(items, dict):
++        items = [items]
++    merged = {}
++    for d in items:
++        if isinstance(d, dict):
++            merged.update(d)
++    out = dict(merged)
++    lower = {k.lower(): k for k in merged}
++    for canon, aliases in TARGET_ALIASES.items():
++        if canon in out:
++            continue
++        if keep_gain_target and canon == "ac_gain_target":
++            continue
++        for a in aliases:
++            if a.lower() in lower:
++                out[canon] = merged[lower[a.lower()]]
++                break
++    if keep_gain_target and "gain_target" not in out:
++        for a in ("ac_gain_target", "dc_gain_target"):
++            if a in out:
++                out["gain_target"] = out[a]
++                break
++    print(f"[eesizer_compat] parsed targets: {out}")
++    return json.dumps({"target_values": [out]})
++
++
++# --------------------------------------------------------------------------------------
++# ngspice, folders, pacing
++# --------------------------------------------------------------------------------------
++def ngspice_path():
++    """NGSPICE_PATH from .env, else ngspice_con / ngspice on PATH, else the default Windows install.
++    On Windows the *console* binary ngspice_con.exe must be used for batch mode (-b);
++    ngspice.exe is the GUI build and its output cannot be captured."""
++    p = _env("NGSPICE_PATH")
++    if p:
++        return p
++    for name in ("ngspice_con", "ngspice"):
++        w = shutil.which(name)
++        if w:
++            return w
++    for cand in (r"C:\Spice64\bin\ngspice_con.exe", r"C:\Program Files\Spice64\bin\ngspice_con.exe",
++                 r"C:\Spice\bin\ngspice_con.exe"):
++        if os.path.exists(cand):
++            return cand
++    return "ngspice"
++
++
++def run_ngspice_batch(cir_file):
++    """Run `ngspice -b cir_file`, return CompletedProcess.  Raises a clear error if not found."""
++    exe = ngspice_path()
++    try:
++        return subprocess.run([exe, "-b", cir_file], capture_output=True, text=True,
++                              encoding="utf-8", errors="replace")
++    except FileNotFoundError:
++        raise FileNotFoundError(
++            f"ngspice executable not found ({exe!r}). Install ngspice and set NGSPICE_PATH in .env, "
++            r"e.g. NGSPICE_PATH=C:\Spice64\bin\ngspice_con.exe")
++
++
++def ensure_dirs(*dirs):
++    for d in dirs:
++        os.makedirs(d, exist_ok=True)
++
++
++def mirror_models(dst="output"):
++    """Copy the transistor model files (ptm_*.txt, 180nm_bulk.txt) next to the netlists that
++    are written into `dst`, so `.include 'ptm_90.txt'` resolves no matter whether ngspice
++    searches the netlist folder or the working folder (behaviour differs between builds)."""
++    import glob
++    os.makedirs(dst, exist_ok=True)
++    for f in glob.glob("ptm_*.txt") + glob.glob("*nm_bulk.txt"):
++        target = os.path.join(dst, os.path.basename(f))
++        if not os.path.exists(target):
++            shutil.copy(f, target)
++
++
++def sleep_scale():
++    c = _env("LLM_PROVIDER", "openai").lower()
++    return float(_env("LLM_SLEEP_SCALE", "0" if c == "mock" else "1"))
++
++
++def llm_sleep(seconds):
++    """The original code sleeps 10-60 s between calls to stay under rate limits.
++    Scale with LLM_SLEEP_SCALE (0 = no waiting)."""
++    s = seconds * sleep_scale()
++    if s > 0:
++        time.sleep(s)
++
++
++def max_iterations(default):
++    v = _env("EESIZER_MAX_ITER")
++    return int(v) if v else default
++
++
++# --------------------------------------------------------------------------------------
++# Mock LLM: deterministic offline answers so the complete pipeline (task decomposition,
++# tool selection, ngspice runs, metric extraction, optimisation loop, CSV, plots) can be
++# tested without any API key.  The "optimiser" simply nudges transistor sizes; it is NOT
++# expected to meet the specs.
++# --------------------------------------------------------------------------------------
++_SPEC_PATTERNS = [
++    ("output_swing_target", r"output swing (?:above|bigger than|larger than|greater than|of)\s*([-+]?[\d.]+)\s*V?", "V"),
++    ("input_offset_target", r"(?:input )?offset (?:smaller than|below|less than)\s*([-+]?[\d.]+)\s*V?", "V"),
++    ("input_common_mode_range_target", r"(?:input )?common mode (?:voltage )?range (?:bigger than|above|larger than|greater than)\s*([-+]?[\d.]+)", "V"),
++    ("unity_bandwidth_target", r"unity (?:gain )?bandwidth (?:above|bigger than|larger than|greater than)\s*([-+]?[\d.]+)\s*(?:Hz)?", "Hz"),
++    ("bandwidth_target", r"(?<!unity )(?<!unity gain )bandwidth (?:above|bigger than|larger than|greater than)\s*([-+]?[\d.]+)\s*(?:Hz)?", "Hz"),
++    ("phase_margin_target", r"phase margin (?:bigger than|above|larger than|greater than|of)\s*([-+]?[\d.]+)", "degree"),
++    ("power_target", r"power (?:smaller than|below|less than)\s*([-+]?[\d.]+)\s*W?", "W"),
++    ("cmrr_target", r"cmrr (?:bigger than|above|larger than|greater than)\s*([-+]?[\d.]+)", "dB"),
++    ("thd_target", r"thd (?:small(?:er)? than|below|less than)\s*([-+]?[\d.]+)", "dB"),
++]
++
++
++def _parse_specs(q):
++    ql = q.lower()
++    t = {}
++    for key, pat, unit in _SPEC_PATTERNS:
++        m = re.search(pat, ql)
++        if m:
++            t[key] = f"{m.group(1)}{unit}"
++    m = re.search(r"ac gain and transient gain above\s*([\d.]+)", ql)
++    if m:
++        t["ac_gain_target"] = t["transient_gain_target"] = f"{m.group(1)}dB"
++    else:
++        m = re.search(r"(?<!transient )gain (?:above|bigger than|of)\s*([\d.]+)", ql)
++        if m:
++            t["gain_target"] = t["ac_gain_target"] = f"{m.group(1)}dB"
++        m = re.search(r"transient gain (?:above|bigger than)\s*([\d.]+)", ql)
++        if m:
++            t["transient_gain_target"] = f"{m.group(1)}dB"
++    return t
++
++
++_ANALYSIS_FOR_TARGET = {
++    "ac_gain_target": ("ac", "ac_gain"), "gain_target": ("ac", "ac_gain"),
++    "bandwidth_target": ("ac", "bandwidth"), "unity_bandwidth_target": ("ac", "unity_bandwidth"),
++    "phase_margin_target": ("ac", "phase_margin"), "transient_gain_target": ("transient", "tran_gain"),
++    "power_target": ("transient", "power"), "thd_target": ("transient", "thd_input_range"),
++    "cmrr_target": ("ac", "cmrr_tran"), "output_swing_target": ("dc", "output_swing"),
++    "input_offset_target": ("dc", "offset"), "input_common_mode_range_target": ("dc", "ICMR"),
++}
++
++
++def _human_part(text):
++    idx = max(text.lower().rfind("human:"), text.rfind("Question:"))
++    return text[idx:] if idx >= 0 else text
++
++
++def _needed(text):
++    specs = _parse_specs(_human_part(text))
++    seen, out = set(), []
++    for k in specs:
++        sa = _ANALYSIS_FOR_TARGET[k]
++        if sa not in seen:
++            seen.add(sa)
++            out.append(sa)
++    # keep the ac/dc/transient groups together, like a model would
++    order = {"dc": 0, "ac": 1, "transient": 2}
++    out.sort(key=lambda x: order[x[0]])
++    return out or [("ac", "ac_gain"), ("ac", "bandwidth"), ("ac", "phase_margin")]
++
++
++def mock_tool_args(prompt):
++    return [{"simulation_type": s, "analysis_type": a, "simulation_tool": "run_ngspice"} for s, a in _needed(prompt)]
++
++
++def _mock_resize(netlist, factor=1.15):
++    def scale(m):
++        val, unit = float(m.group(2)), m.group(3)
++        return f"{m.group(1)}{val * factor:.4g}{unit}"
++    lines = []
++    for ln in netlist.splitlines():
++        if re.match(r"^\s*M", ln, re.I):
++            ln = re.sub(r"(\b[Ww]\s*=\s*)([\d.]+)([a-zA-Z]*)", scale, ln)
++        lines.append(ln)
++    return "\n".join(lines)
++
++
++def mock_reply(messages):
++    if isinstance(messages, str):
++        messages = [{"role": "user", "content": messages}]
++    full = "\n".join(m["content"] for m in messages)
++    human = messages[-1]["content"] if len(messages) > 1 else _human_part(full)
++    low = full.lower()
++    if "reply with exactly this json" in low:
++        return '{"status": "ok"}'
++    if "decomposit tasks" in low:
++        q = re.search(r"Question:\s*(.*?)(?:,?\s*\"?\s*\n?\s*Netlist:|$)", human, re.S)
++        q = q.group(1).strip().strip('"') if q else human
++        spec = q.split("with", 1)[-1].strip()
++        return json.dumps({"questions": [
++            {"type_question": "Analyze this netlist and tell me the type of the circuit."},
++            {"node_question": "This is a Spice netlist. Tell me the input and output node name. And the input voltage source name."},
++            {"sim_question": "This is a Spice netlist for a circuit. Simulate it and give me the performance: " + spec},
++            {"sizing_question": "Modify the parameter in the netlist. I want " + spec},
++        ]})
++    if "required to get the target value" in low or "extract target circuit performance values" in low:
++        return json.dumps({"target_values": [_parse_specs(_human_part(full))]})
++    if "identify the circuit type" in low:
++        return "This is a CMOS operational amplifier (mock answer)."
++    if "find the circuit output nodes" in low:
++        src = "Vid" if re.search(r"^\s*Vid\b", full, re.M) else "Vin"
++        return json.dumps({"nodes": [{"input_node": "in1"}, {"input_node": "in2"},
++                                     {"output_node": "out"}, {"source_name": src}]})
++    if '"tool_calls"' in full or "tool_calls" in low:
++        trans_name = "trans_simulation" if "trans_simulation" in full else "transient_simulation"
++        names, sims = [], []
++        if "#extract_functions" in low:
++            names.append("extract_code")
++        needed = _needed(full)
++        for s, _ in needed:
++            n = {"dc": "dc_simulation", "ac": "ac_simulation", "transient": trans_name}[s]
++            if n not in sims and "#extract_functions" not in low:
++                sims.append(n)
++        names += sims + ["run_ngspice"] + [a for _, a in needed]
++        return json.dumps({"tool_calls": [{"name": n} for n in names]})
++    if "decide which tools to use" in low:
++        return "Doing the simulations needed for: " + _human_part(full)
++    if "optimized netlist" in low or "modified netlist" in low or "''' '''" in full:
++        m = re.search(r"Netlist:\s*(.*?\n[ \t]*\.end\b)", full, re.S)
++        net = m.group(1) if m else ""
++        return ("According to the suggestion (mock), I increase all W by 15%.\n'''\n"
++                + _mock_resize(net) + "\n'''")
++    return "Mock analysis: increasing W of the differential pair should increase gain (mock answer)."
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000..94dbd78
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,11 @@
++# EEsizer (2026 patched) - tested with Python 3.13 on Linux; Python 3.10-3.13 on Windows should work
++numpy>=1.26
++scipy>=1.11
++pandas>=2.0
++matplotlib>=3.8
++openai>=1.66          # OpenAI-compatible client for every provider (OpenAI, Gemini, Groq, OpenRouter, Ollama)
++python-dotenv>=1.0
++ipykernel>=6.29       # run the notebooks in VS Code / Jupyter
++nbclient>=0.10        # tools/run_notebook.py (headless "Run All")
++nbformat>=5.9
++langchain-core>=0.3   # only for agent_test_claude/agent_claude3.5.ipynb
+diff --git a/tools/check_setup.py b/tools/check_setup.py
+new file mode 100644
+index 0000000..48235e0
+--- /dev/null
++++ b/tools/check_setup.py
+@@ -0,0 +1,73 @@
++"""
++Quick health check for the patched EEsizer setup.
++    python tools/check_setup.py          # packages + ngspice
++    python tools/check_setup.py --llm    # also send 2 tiny requests to your LLM provider (costs ~nothing)
++"""
++import os, sys, tempfile, importlib, pathlib, json
++
++ROOT = pathlib.Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT))
++os.chdir(ROOT)
++ok = True
++
++print(f"Python {sys.version.split()[0]} ({sys.executable})  utf8_mode={sys.flags.utf8_mode}")
++for mod in ["numpy", "scipy", "pandas", "matplotlib", "openai", "dotenv", "nbclient", "langchain_core"]:
++    try:
++        m = importlib.import_module(mod)
++        print(f"  [ok] {mod} {getattr(m, '__version__', '')}")
++    except Exception as e:
++        print(f"  [MISSING] {mod}: {e}   -> pip install -r requirements.txt")
++        ok = False
++
++import eesizer_compat as ec
++cfg = ec.describe_config()
++
++# ngspice: tiny RC low-pass, AC analysis written with wrdata (the same mechanism the notebooks use)
++exe = ec.ngspice_path()
++with tempfile.TemporaryDirectory() as d:
++    cir = os.path.join(d, "rc.cir")
++    dat = os.path.join(d, "rc.dat").replace("\\", "/")
++    open(cir, "w").write(f"""rc test
++V1 in 0 AC 1
++R1 in out 1k
++C1 out 0 1n
++.control
++ac dec 10 1k 10meg
++wrdata {dat} out
++.endc
++.end
++""")
++    try:
++        r = ec.run_ngspice_batch(cir)
++        if os.path.exists(dat):
++            import numpy as np
++            a = np.genfromtxt(dat)
++            mag = np.abs(a[:, 1] + 1j * a[:, 2])
++            f3 = a[np.argmin(np.abs(mag - 1 / np.sqrt(2))), 0]
++            print(f"  [ok] ngspice ran ({exe}); RC -3 dB at {f3/1e3:.0f} kHz (expected ~159 kHz)")
++        else:
++            ok = False
++            print(f"  [FAIL] ngspice ran but produced no data. stdout/stderr:\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
++            if exe.lower().endswith("ngspice.exe"):
++                print("  -> On Windows use the console binary ngspice_con.exe (set NGSPICE_PATH in .env)")
++    except Exception as e:
++        ok = False
++        print(f"  [FAIL] {e}")
++
++if "--llm" in sys.argv:
++    try:
++        t = ec.llm_chat('Reply with exactly this JSON and nothing else: {"status": "ok"}', stream=False)
++        print("  [ok] chat reply parsed as", ec.parse_json_loose(t))
++        tools = [{"type": "function", "function": {"name": "universal_circuit_tool", "description": "circuit simulation tool",
++                  "parameters": {"type": "object", "properties": {
++                      "simulation_type": {"type": "string", "enum": ["dc", "ac", "transient"]},
++                      "analysis_type": {"type": "string", "enum": ["ac_gain", "phase_margin"]},
++                      "simulation_tool": {"type": "string", "enum": ["run_ngspice"]}}, "required": []}}}]
++        r = ec.llm_tool_call("Simulate the amplifier and give me the ac gain and the phase margin.", tools)
++        print("  [ok] tool calls:", [tc.function.arguments for tc in r.choices[0].message.tool_calls])
++    except Exception as e:
++        ok = False
++        print(f"  [FAIL] LLM test: {type(e).__name__}: {e}")
++
++print("\nALL GOOD" if ok else "\nSOME CHECKS FAILED (see above)")
++sys.exit(0 if ok else 1)
+diff --git a/tools/patch_notebooks.py b/tools/patch_notebooks.py
+new file mode 100644
+index 0000000..c721884
+--- /dev/null
++++ b/tools/patch_notebooks.py
+@@ -0,0 +1,250 @@
++"""
++Applies the 2026 compatibility patch to the ORIGINAL EEsizer notebooks.
++Run once from the repo root:  python tools/patch_notebooks.py
++Every change is an exact text replacement that must match, so the script documents
++precisely what was changed.  Prompts, circuit netlists, metric functions and the
++optimisation algorithm are NOT modified.
++"""
++import json, re, sys, pathlib
++
++ROOT = pathlib.Path(__file__).resolve().parents[1]
++MARK = "# [2026 patch]"
++
++COMPAT_IMPORT = f'''
++{MARK} central config (.env) for LLM provider/model/key, ngspice path, pacing
++import sys, os
++sys.path.insert(0, os.path.abspath('..'))
++from eesizer_compat import (llm_chat, llm_tool_call, get_langchain_llm, describe_config,
++                            parse_json_loose, normalize_targets, run_ngspice_batch,
++                            ensure_dirs, mirror_models, llm_sleep, max_iterations as env_max_iterations)
++'''
++
++NUM_RUNS = "int(os.getenv('EESIZER_NUM_RUNS', '1'))"
++
++
++def load(p):
++    return json.loads(p.read_text(encoding="utf-8"))
++
++
++def save(p, nb):
++    for c in nb["cells"]:
++        if c["cell_type"] == "code":
++            c["outputs"] = []
++            c["execution_count"] = None
++    p.write_text(json.dumps(nb, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
++
++
++def src(c):
++    return "".join(c["source"])
++
++
++def set_src(c, s):
++    c["source"] = s.splitlines(keepends=True)
++
++
++def rep(nb, old, new, regex=False, min_count=1):
++    n = 0
++    for c in nb["cells"]:
++        if c["cell_type"] != "code":
++            continue
++        s = src(c)
++        if regex:
++            s2, k = re.subn(old, new, s, flags=re.S)
++        else:
++            k = s.count(old)
++            s2 = s.replace(old, new)
++        if k:
++            set_src(c, s2)
++            n += k
++    if n < min_count:
++        raise SystemExit(f"patch target not found: {old[:80]!r}")
++    return n
++
++
++def cell_with(nb, text):
++    for c in nb["cells"]:
++        if c["cell_type"] == "code" and text in src(c):
++            return c
++    raise SystemExit(f"cell not found: {text!r}")
++
++
++def common(nb, dirs):
++    # imports: drop unused cloud SDKs (boto3, requests, langchain_aws) and add the compat module
++    rep(nb, "import boto3\n", "", min_count=0)
++    rep(nb, "import requests\n", "", min_count=0)
++    c0 = nb["cells"][0]
++    extra = COMPAT_IMPORT + (f"ensure_dirs({', '.join(repr(d) for d in dirs)})\n" if dirs else "")
++    set_src(c0, src(c0).rstrip() + "\n" + extra)
++    # rate-limit pauses and iteration budget become configurable
++    rep(nb, "time.sleep(", "llm_sleep(")
++    rep(nb, r"max_iterations = (\d+)", r"max_iterations = env_max_iterations(\1)  " + MARK, regex=True)
++    rep(nb, "results = run_multiple_optimizations(target_values, sim_netlist)",
++        f"results = run_multiple_optimizations(target_values, sim_netlist, num_runs={NUM_RUNS})  {MARK}")
++
++
++# ---------------------------------------------------------------- gpt_openai + gemini
++def patch_new_style(path, original_models):
++    nb = load(path)
++    common(nb, ["output", "output/90nm", "output/90nm/netlist_cs_o3", "output/netlist_g13"])
++    c0 = nb["cells"][0]
++    set_src(c0, src(c0) + "mirror_models('output')\n")
++    # .env loading cell
++    c = cell_with(nb, "load_dotenv()")
++    set_src(c, f"{MARK} provider / model / API key now come from the .env file in the repo root\n"
++               f"# (copy .env.example to .env).  Originally: {original_models}\n"
++               "cfg = describe_config()\n")
++    # plain chat helper
++    c = cell_with(nb, "def make_chat_completion_request(prompt):")
++    set_src(c, f'''def make_chat_completion_request(prompt):
++    {MARK} was: OpenAI client with a hard-coded, now retired model ({original_models}).
++    # Model, provider and optional temperature/reasoning settings now come from .env.
++    print("Making ChatCompletion request with streaming enabled...")
++    try:
++        return " " + llm_chat(prompt)
++    except Exception as e:
++        print("Error making API call:", e)
++        raise
++''')
++    # function-calling helper: keep the tool schema, replace the API call
++    c = cell_with(nb, "def make_chat_completion_request_function(prompt):")
++    s = src(c)
++    s = re.sub(r"\n    client = OpenAI\(.*?\)\n", "\n", s, count=1, flags=re.S)
++    s, k = re.subn(r"\n    try:\n        response = client\.chat\.completions\.create\(.*?\n        return\n",
++                   f"\n    {MARK} tool call through eesizer_compat (Responses API / chat tools / JSON fallback)\n"
++                   "    response = llm_tool_call(prompt, tools)\n", s, flags=re.S)
++    assert k == 1, "tool-call block not found"
++    s = s.replace('    print("Non-streaming response:")\n    print(response)\n', "")
++    set_src(c, s)
++    # ngspice path
++    rep(nb, "result = subprocess.run(['/home/chang/Documents/test/ngspice-44.2/release/src/ngspice', '-b', f'output/{filename}.cir'], capture_output=True, text=True)",
++        f"result = run_ngspice_batch(f'output/{{filename}}.cir')  {MARK} was a hard-coded Linux path")
++    # tolerant JSON parsing of model answers
++    rep(nb, "tasks_output = json.loads(tasks)", f"tasks_output = parse_json_loose(tasks)  {MARK}")
++    rep(nb, "node_name = json.loads(nodes)", f"node_name = parse_json_loose(nodes)  {MARK}")
++    rep(nb, "target_output = json.loads(target_values)",
++        f"target_output = json.loads(normalize_targets(target_values))  {MARK} canonical target names")
++    # crash when no THD target was given (np.abs(None))
++    rep(nb, "thd_target = -np.abs(extract_number(globals().get('thd_target', '0')) if 'thd_target' in globals() else None)",
++        f"thd_target = -np.abs(extract_number(globals().get('thd_target', '0'))) if 'thd_target' in globals() else None  {MARK}")
++    # gemini notebook plotted a CSV that it never writes
++    rep(nb, "pd.read_csv('output/g13.csv')", f"pd.read_csv('output/90nm/g2_o3.csv')", min_count=0)
++    save(path, nb)
++
++
++# ---------------------------------------------------------------- claude (LangChain)
++def patch_claude(path):
++    nb = load(path)
++    rep(nb, "from langchain_aws import ChatBedrock\n", "")
++    common(nb, ["g13"])
++    rep(nb, r"llm = ChatBedrock\(.*?\n\)\n",
++        f"{MARK} was ChatBedrock(model_id='anthropic.claude-3-5-sonnet-20240620-v1:0') on AWS Bedrock (retired).\n"
++        "# Now any OpenAI-compatible provider/model from .env, wrapped as a LangChain runnable.\n"
++        "cfg = describe_config()\nllm = get_langchain_llm()\n", regex=True)
++    rep(nb, "result = subprocess.run(['ngspice', '-b', f'{filename}.cir'], capture_output=True, text=True)",
++        f"result = run_ngspice_batch(f'{{filename}}.cir')  {MARK}")
++    rep(nb, "tasks_output = json.loads(tasks.content)", f"tasks_output = parse_json_loose(tasks.content)  {MARK}")
++    rep(nb, "node_name =  json.loads(node.content)", f"node_name = parse_json_loose(node.content)  {MARK}")
++    rep(nb, "tool_chain = json.loads(tools.content)", f"tool_chain = parse_json_loose(tools.content)  {MARK}")
++    rep(nb, "tools = json.loads(modified_tools.content)", f"tools = parse_json_loose(modified_tools.content)  {MARK}")
++    rep(nb, "target_output = json.loads(target_values.content)",
++        f"target_output = json.loads(normalize_targets(target_values.content))  {MARK}")
++    rep(nb, "pd.read_csv('g7.csv')", "pd.read_csv('g13.csv')")
++    rep(nb, "pd.read_csv('output/g7.csv')", "pd.read_csv('g13.csv')")
++    save(path, nb)
++
++
++# ---------------------------------------------------------------- 4o / 4o-mini
++def patch_4o(path, model, csv_name):
++    nb = load(path)
++    common(nb, [])
++    c = cell_with(nb, "class OpenAIGPT:")
++    set_src(c, f'''{MARK} was: OpenAI client with model_id="{model}" (retired) and CHATGPT_API_KEY.
++# Same interface (llm.execute(prompt) -> {{"text": ...}}), model/provider now from .env.
++class OpenAIGPT:
++    def __init__(self, model_id=None, **kwargs):
++        self.model_id = model_id  # None = LLM_MODEL from .env
++
++    def execute(self, prompt, max_tokens=4096):
++        text = llm_chat(prompt, stream=False, model=self.model_id)
++        return {{"text": text, "input_tokens": None, "output_tokens": None}}
++
++cfg = describe_config()
++llm = OpenAIGPT()
++''')
++    rep(nb, "result = subprocess.run(['ngspice', '-b', 'netlist.cir'], capture_output=True, text=True)",
++        f"result = run_ngspice_batch('netlist.cir')  {MARK}")
++    rep(nb, 'tasks_output = json.loads(tasks["text"])', f'tasks_output = parse_json_loose(tasks["text"])  {MARK}')
++    rep(nb, 'node_name =  json.loads(node["text"])', f'node_name = parse_json_loose(node["text"])  {MARK}')
++    rep(nb, 'tool_chain = json.loads(tools["text"])', f'tool_chain = parse_json_loose(tools["text"])  {MARK}')
++    rep(nb, 'tools = json.loads(modified_tools["text"])', f'tools = parse_json_loose(modified_tools["text"])  {MARK}')
++    rep(nb, 'target_output = json.loads(target_values["text"])',
++        f'target_output = json.loads(normalize_targets(target_values["text"], keep_gain_target=True))  {MARK}')
++    rep(nb, "pd.read_csv('ota_results_history_4o.csv')", f"pd.read_csv('{csv_name}')")
++    save(path, nb)
++
++
++# ---------------------------------------------------------------- variation / monte carlo
++def patch_mc(path):
++    nb = load(path)
++    rep(nb, "cir_file = 'a7_current_mc.cir'", f"cir_file = 'a5.cir'  {MARK} 'a7_current_mc.cir' is not in the repo")
++    rep(nb, "monte_carlo('a7_current_mc.cir',50)", f"monte_carlo(cir_file, 50)  {MARK}")
++    nb["cells"].append({"cell_type": "markdown", "metadata": {}, "source": [
++        "## [2026 patch] Simulate the variation samples (added, not in the original repo)\n",
++        "The original notebook only *generates* `var1.cir ... varN.cir`. This added cell runs each sample with ngspice ",
++        "and plots histograms of DC gain, unity-gain bandwidth and phase margin, similar in spirit to Fig. 13/14 of the paper. ",
++        "Note: the paper's Fig. 12-14 used an extra hand-designed bias circuit and Vth sources that are not published in the repo, ",
++        "so numbers will differ."]})
++    nb["cells"].append({"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": '''# [2026 patch] added cell
++import sys, os, glob
++sys.path.insert(0, os.path.abspath('..'))
++from eesizer_compat import run_ngspice_batch
++import numpy as np
++import matplotlib.pyplot as plt
++
++def ac_metrics(dat='output_ac.dat'):
++    d = np.genfromtxt(dat, skip_header=1)
++    f, v = d[:, 0], d[:, 1] + 1j * d[:, 2]
++    g = 20 * np.log10(np.abs(v))
++    ph = np.degrees(np.unwrap(np.angle(v)))
++    gain = g[0]
++    idx = np.where(g >= 0)[0]
++    ugbw = f[idx[-1]] if len(idx) else 0.0
++    i0 = np.argmin(np.abs(g))
++    pm = 180 - abs(ph[i0] - ph[0])
++    return gain, ugbw, pm
++
++rows = []
++files = sorted(glob.glob('var*.cir'), key=lambda s: int(''.join(ch for ch in s if ch.isdigit())))
++for fcir in files:
++    if os.path.exists('output_ac.dat'):
++        os.remove('output_ac.dat')
++    run_ngspice_batch(fcir)
++    if os.path.exists('output_ac.dat'):
++        rows.append((fcir, *ac_metrics()))
++print(f"simulated {len(rows)} samples")
++nom = None
++if os.path.exists('output_ac.dat') or True:
++    run_ngspice_batch(cir_file); nom = ac_metrics()
++    print(f"nominal {cir_file}: gain={nom[0]:.2f} dB, UGBW={nom[1]/1e6:.2f} MHz, PM={nom[2]:.1f} deg")
++if rows:
++    arr = np.array([r[1:] for r in rows], dtype=float)
++    fig, ax = plt.subplots(1, 3, figsize=(13, 3.5))
++    for k, (lab, scale) in enumerate([('DC gain (dB)', 1), ('UGBW (MHz)', 1e6), ('Phase margin (deg)', 1)]):
++        ax[k].hist(arr[:, k] / scale, bins=15, alpha=0.8)
++        ax[k].set_xlabel(lab); ax[k].set_ylabel('count')
++        ax[k].set_title(f"mean={np.mean(arr[:, k]/scale):.3g}, std={np.std(arr[:, k]/scale):.2g}")
++    plt.tight_layout(); plt.savefig('variation_histograms.png', dpi=150); plt.show()
++'''.splitlines(keepends=True)})
++    save(path, nb)
++
++
++if __name__ == "__main__":
++    patch_new_style(ROOT / "agent_test_gpt/agent_gpt_openai.ipynb",
++                    'model="o3-2025-04-16" (chat) and model="gpt-4.1" (tool call), OPENAI_API_KEY')
++    patch_new_style(ROOT / "agent_test_gemini/gemini_2.0.ipynb",
++                    'model="gemini-2.0-flash-lite-001" (chat) and "gemini-2.0-flash" (tool call), GEMINI_API_KEY')
++    patch_claude(ROOT / "agent_test_claude/agent_claude3.5.ipynb")
++    patch_4o(ROOT / "agent_test_gpt/agent_4o.ipynb", "gpt-4o", "ota_results_history_4o.csv")
++    patch_4o(ROOT / "agent_test_gpt/agent_4omini.ipynb", "gpt-4o-mini", "ota_results_history_mini.csv")
++    patch_mc(ROOT / "variation/monte carlo.ipynb")
++    print("all notebooks patched")
+diff --git a/tools/run_notebook.py b/tools/run_notebook.py
+new file mode 100644
+index 0000000..4d527f0
+--- /dev/null
++++ b/tools/run_notebook.py
+@@ -0,0 +1,46 @@
++"""
++Run a notebook headlessly (same as "Run All" in VS Code / Jupyter) and save the executed copy.
++
++    python tools/run_notebook.py agent_test_gpt/agent_gpt_openai.ipynb
++    python tools/run_notebook.py agent_test_gpt/agent_gpt_openai.ipynb --mock --iters 2
++
++--mock   : use the offline fake LLM (no API key, no cost) to check ngspice + the pipeline
++--iters N: limit the optimisation loop to N iterations (EESIZER_MAX_ITER)
++The executed notebook is written next to the original as <name>.executed.ipynb
++"""
++import argparse, os, pathlib, sys, time
++import nbformat
++from nbclient import NotebookClient
++
++ap = argparse.ArgumentParser()
++ap.add_argument("notebook")
++ap.add_argument("--mock", action="store_true")
++ap.add_argument("--iters", type=int)
++ap.add_argument("--runs", type=int)
++ap.add_argument("--timeout", type=int, default=3600, help="per-cell timeout (s)")
++a = ap.parse_args()
++
++if a.mock:
++    os.environ["LLM_PROVIDER"] = "mock"
++if a.iters:
++    os.environ["EESIZER_MAX_ITER"] = str(a.iters)
++if a.runs:
++    os.environ["EESIZER_NUM_RUNS"] = str(a.runs)
++os.environ.setdefault("MPLBACKEND", "Agg")
++os.environ.setdefault("PYTHONUTF8", "1")
++
++p = pathlib.Path(a.notebook).resolve()
++nb = nbformat.read(p, as_version=4)
++client = NotebookClient(nb, timeout=a.timeout, kernel_name="python3",
++                        resources={"metadata": {"path": str(p.parent)}})
++t0 = time.time()
++out = p.with_name(p.stem + ".executed.ipynb")
++try:
++    client.execute()
++    status = "OK"
++except Exception as e:
++    status = f"FAILED: {type(e).__name__}: {str(e)[-1500:]}"
++finally:
++    nbformat.write(nb, out)
++print(f"{status}\nexecuted notebook: {out}\nelapsed: {time.time()-t0:.1f} s")
++sys.exit(0 if status == "OK" else 1)
+diff --git a/variation/180nm_bulk.txt b/variation/180nm_bulk.txt
+new file mode 100644
+index 0000000..05e8cc6
+--- /dev/null
++++ b/variation/180nm_bulk.txt
+@@ -0,0 +1,121 @@
++*
++* Predictive Technology Model Beta Version
++* 180nm NMOS SPICE Parametersv (normal one)
++*
++
++.model nmos nmos
+++Level = 49
++
+++Lint = 4.e-08 Tox = 4.e-09 
+++Vth0 = 0.3999 Rdsw = 250 
++
+++lmin=1.8e-7 lmax=1.8e-7 wmin=1.8e-7 wmax=1.0e-4 Tref=27.0 version =3.1
+++Xj= 6.0000000E-08         Nch= 5.9500000E+17 
+++lln= 1.0000000            lwn= 1.0000000              wln= 0.00
+++wwn= 0.00                 ll= 0.00
+++lw= 0.00                  lwl= 0.00                   wint= 0.00
+++wl= 0.00                  ww= 0.00                    wwl= 0.00
+++Mobmod=  1                binunit= 2                  xl=  0
+++xw=  0                    binflag=  0
+++Dwg= 0.00                 Dwb= 0.00 
++
+++K1= 0.5613000               K2= 1.0000000E-02 
+++K3= 0.00                  Dvt0= 8.0000000             Dvt1= 0.7500000 
+++Dvt2= 8.0000000E-03       Dvt0w= 0.00                 Dvt1w= 0.00 
+++Dvt2w= 0.00               Nlx= 1.6500000E-07          W0= 0.00 
+++K3b= 0.00                 Ngate= 5.0000000E+20 
++
+++Vsat= 1.3800000E+05       Ua= -7.0000000E-10          Ub= 3.5000000E-18 
+++Uc= -5.2500000E-11        Prwb= 0.00 
+++Prwg= 0.00                Wr= 1.0000000               U0= 3.5000000E-02 
+++A0= 1.1000000             Keta= 4.0000000E-02         A1= 0.00 
+++A2= 1.0000000             Ags= -1.0000000E-02         B0= 0.00 
+++B1= 0.00 
++
+++Voff= -0.12350000          NFactor= 0.9000000          Cit= 0.00 
+++Cdsc= 0.00                Cdscb= 0.00                 Cdscd= 0.00 
+++Eta0= 0.2200000           Etab= 0.00                  Dsub= 0.8000000 
++
+++Pclm= 5.0000000E-02       Pdiblc1= 1.2000000E-02      Pdiblc2= 7.5000000E-03 
+++Pdiblcb= -1.3500000E-02   Drout= 1.7999999E-02        Pscbe1= 8.6600000E+08 
+++Pscbe2= 1.0000000E-20     Pvag= -0.2800000            Delta= 1.0000000E-02 
+++Alpha0= 0.00              Beta0= 30.0000000 
++
+++kt1= -0.3700000           kt2= -4.0000000E-02         At= 5.5000000E+04 
+++Ute= -1.4800000           Ua1= 9.5829000E-10          Ub1= -3.3473000E-19 
+++Uc1= 0.00                 Kt1l= 4.0000000E-09         Prt= 0.00 
++
+++Cj= 0.00365               Mj= 0.54                    Pb= 0.982
+++Cjsw= 7.9E-10             Mjsw= 0.31                  Php= 0.841
+++Cta= 0                    Ctp= 0                      Pta= 0
+++Ptp= 0                    JS=1.50E-08                 JSW=2.50E-13
+++N=1.0                     Xti=3.0                     Cgdo=2.786E-10
+++Cgso=2.786E-10            Cgbo=0.0E+00                Capmod= 2
+++NQSMOD= 0                 Elm= 5                      Xpart= 1
+++Cgsl= 1.6E-10             Cgdl= 1.6E-10               Ckappa= 2.886
+++Cf= 1.069e-10             Clc= 0.0000001              Cle= 0.6
+++Dlc= 4E-08                Dwc= 0                      Vfbcv= -1
++
++
++*
++* Predictive Technology Model Beta Version
++* 180nm PMOS SPICE Parametersv (normal one)
++*
++
++.model pmos pmos
+++Level = 49
++
+++Lint = 3.e-08 Tox = 4.2e-09 
+++Vth0 = -0.42 Rdsw = 450 
++
+++lmin=1.8e-7 lmax=1.8e-7 wmin=1.8e-7 wmax=1.0e-4 Tref=27.0 version =3.1
+++Xj= 7.0000000E-08         Nch= 5.9200000E+17 
+++lln= 1.0000000            lwn= 1.0000000              wln= 0.00
+++wwn= 0.00                 ll= 0.00
+++lw= 0.00                  lwl= 0.00                   wint= 0.00
+++wl= 0.00                  ww= 0.00                    wwl= 0.00
+++Mobmod=  1                binunit= 2                  xl= 0.00
+++xw= 0.00                  
+++binflag=  0               Dwg= 0.00                   Dwb= 0.00 
++
+++ACM= 0                    ldif=0.00                   hdif=0.00
+++rsh= 0                    rd= 0                       rs= 0
+++rsc= 0                    rdc= 0
++
+++K1= 0.5560000             K2= 0.00 
+++K3= 0.00                  Dvt0= 11.2000000            Dvt1= 0.7200000 
+++Dvt2= -1.0000000E-02      Dvt0w= 0.00                 Dvt1w= 0.00 
+++Dvt2w= 0.00               Nlx= 9.5000000E-08          W0= 0.00 
+++K3b= 0.00                 Ngate= 5.0000000E+20 
++
+++Vsat= 1.0500000E+05       Ua= -1.2000000E-10          Ub= 1.0000000E-18 
+++Uc= -2.9999999E-11        Prwb= 0.00 
+++Prwg= 0.00                Wr= 1.0000000               U0= 8.0000000E-03 
+++A0= 2.1199999             Keta= 2.9999999E-02         A1= 0.00 
+++A2= 0.4000000             Ags= -0.1000000             B0= 0.00 
+++B1= 0.00 
++
+++Voff= -6.40000000E-02      NFactor= 1.4000000          Cit= 0.00 
+++Cdsc= 0.00                Cdscb= 0.00                 Cdscd= 0.00 
+++Eta0= 8.5000000           Etab= 0.00                  Dsub= 2.8000000 
++
+++Pclm= 2.0000000           Pdiblc1= 0.1200000          Pdiblc2= 8.0000000E-05 
+++Pdiblcb= 0.1450000        Drout= 5.0000000E-02        Pscbe1= 1.0000000E-20 
+++Pscbe2= 1.0000000E-20     Pvag= -6.0000000E-02        Delta= 1.0000000E-02 
+++Alpha0= 0.00              Beta0= 30.0000000 
++
+++kt1= -0.3700000           kt2= -4.0000000E-02         At= 5.5000000E+04 
+++Ute= -1.4800000           Ua1= 9.5829000E-10          Ub1= -3.3473000E-19 
+++Uc1= 0.00                 Kt1l= 4.0000000E-09         Prt= 0.00 
++
+++Cj= 0.00138               Mj= 1.05                    Pb= 1.24
+++Cjsw= 1.44E-09            Mjsw= 0.43                  Php= 0.841
+++Cta= 0.00093              Ctp= 0                      Pta= 0.00153
+++Ptp= 0                    JS=1.50E-08                 JSW=2.50E-13
+++N=1.0                     Xti=3.0                     Cgdo=2.786E-10
+++Cgso=2.786E-10            Cgbo=0.0E+00                Capmod= 2
+++NQSMOD= 0                 Elm= 5                      Xpart= 1
+++Cgsl= 1.6E-10             Cgdl= 1.6E-10               Ckappa= 2.886
+++Cf= 1.058e-10             Clc= 0.0000001              Cle= 0.6
+++Dlc= 3E-08                Dwc= 0                      Vfbcv= -1
++
+diff --git a/variation/monte carlo.ipynb b/variation/monte carlo.ipynb
+index a64f23b..41fd221 100644
+--- a/variation/monte carlo.ipynb	
++++ b/variation/monte carlo.ipynb	
+@@ -141,7 +141,7 @@
+     "    print(f\"Processing complete.\")\n",
+     "\n",
+     "#can change the circuit file\n",
+-    "cir_file = 'a7_current_mc.cir'\n",
++    "cir_file = 'a5.cir'  # [2026 patch] 'a7_current_mc.cir' is not in the repo\n",
+     "\n",
+     "process_circuit_file(cir_file)"
+    ]
+@@ -294,7 +294,66 @@
+    "metadata": {},
+    "outputs": [],
+    "source": [
+-    "monte_carlo('a7_current_mc.cir',50)"
++    "monte_carlo(cir_file, 50)  # [2026 patch]"
++   ]
++  },
++  {
++   "cell_type": "markdown",
++   "metadata": {},
++   "source": [
++    "## [2026 patch] Simulate the variation samples (added, not in the original repo)\n",
++    "The original notebook only *generates* `var1.cir ... varN.cir`. This added cell runs each sample with ngspice ",
++    "and plots histograms of DC gain, unity-gain bandwidth and phase margin, similar in spirit to Fig. 13/14 of the paper. ",
++    "Note: the paper's Fig. 12-14 used an extra hand-designed bias circuit and Vth sources that are not published in the repo, ",
++    "so numbers will differ."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "metadata": {},
++   "execution_count": null,
++   "outputs": [],
++   "source": [
++    "# [2026 patch] added cell\n",
++    "import sys, os, glob\n",
++    "sys.path.insert(0, os.path.abspath('..'))\n",
++    "from eesizer_compat import run_ngspice_batch\n",
++    "import numpy as np\n",
++    "import matplotlib.pyplot as plt\n",
++    "\n",
++    "def ac_metrics(dat='output_ac.dat'):\n",
++    "    d = np.genfromtxt(dat, skip_header=1)\n",
++    "    f, v = d[:, 0], d[:, 1] + 1j * d[:, 2]\n",
++    "    g = 20 * np.log10(np.abs(v))\n",
++    "    ph = np.degrees(np.unwrap(np.angle(v)))\n",
++    "    gain = g[0]\n",
++    "    idx = np.where(g >= 0)[0]\n",
++    "    ugbw = f[idx[-1]] if len(idx) else 0.0\n",
++    "    i0 = np.argmin(np.abs(g))\n",
++    "    pm = 180 - abs(ph[i0] - ph[0])\n",
++    "    return gain, ugbw, pm\n",
++    "\n",
++    "rows = []\n",
++    "files = sorted(glob.glob('var*.cir'), key=lambda s: int(''.join(ch for ch in s if ch.isdigit())))\n",
++    "for fcir in files:\n",
++    "    if os.path.exists('output_ac.dat'):\n",
++    "        os.remove('output_ac.dat')\n",
++    "    run_ngspice_batch(fcir)\n",
++    "    if os.path.exists('output_ac.dat'):\n",
++    "        rows.append((fcir, *ac_metrics()))\n",
++    "print(f\"simulated {len(rows)} samples\")\n",
++    "nom = None\n",
++    "if os.path.exists('output_ac.dat') or True:\n",
++    "    run_ngspice_batch(cir_file); nom = ac_metrics()\n",
++    "    print(f\"nominal {cir_file}: gain={nom[0]:.2f} dB, UGBW={nom[1]/1e6:.2f} MHz, PM={nom[2]:.1f} deg\")\n",
++    "if rows:\n",
++    "    arr = np.array([r[1:] for r in rows], dtype=float)\n",
++    "    fig, ax = plt.subplots(1, 3, figsize=(13, 3.5))\n",
++    "    for k, (lab, scale) in enumerate([('DC gain (dB)', 1), ('UGBW (MHz)', 1e6), ('Phase margin (deg)', 1)]):\n",
++    "        ax[k].hist(arr[:, k] / scale, bins=15, alpha=0.8)\n",
++    "        ax[k].set_xlabel(lab); ax[k].set_ylabel('count')\n",
++    "        ax[k].set_title(f\"mean={np.mean(arr[:, k]/scale):.3g}, std={np.std(arr[:, k]/scale):.2g}\")\n",
++    "    plt.tight_layout(); plt.savefig('variation_histograms.png', dpi=150); plt.show()\n"
+    ]
+   }
+  ],
