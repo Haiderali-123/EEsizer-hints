@@ -57,3 +57,9 @@ variation/variation_histograms.png
 !figures/*.pdf
 !agent_test_claude/railtorail_subplots_4x2.pdf
 !agent_test_gemini/railtorail_subplots_4x2.pdf
+
+# Archived CS877 Deliverable 3 raw data and regenerated artifacts
+!results/d3_raw/
+!results/d3_raw/*
+!results/d3_generated/
+!results/d3_generated/*

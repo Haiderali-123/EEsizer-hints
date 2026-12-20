@@ -1,0 +1,11 @@
+method,attempt,tol,iterations_run,success,iters_to_success,n_passing_iters,peak_goals,best_iter,final_goals,missed_at_best,missed_at_final,mean_hint_time_s,sd_hint_time_s,total_hint_time_s,mean_hint_sims
+Baseline (No Hints),1,0.05,25,0,,0,6,3,5,"THD, Swing, ICMR","CMRR, THD, Swing, ICMR",0.0,0.0,0.0,0.0
+Baseline (No Hints),2,0.05,25,0,,0,8,19,7,CMRR,"CMRR, THD",0.0,0.0,0.0,0.0
+Baseline (No Hints),3,0.05,25,0,,0,7,13,7,"Gain, CMRR","Gain, CMRR",0.0,0.0,0.0,0.0
+Baseline (No Hints),4,0.05,25,0,,0,7,20,4,"Gain, CMRR","Gain, CMRR, THD, Offset, Swing",0.0,0.0,0.0,0.0
+Baseline (No Hints),5,0.05,25,0,,0,8,15,4,CMRR,"Gain, UGBW, PM, CMRR, ICMR",0.0,0.0,0.0,0.0
+Sensitivity-Guided (Ours),1,0.05,25,1,22.0,1,9,22,8,None,CMRR,38.8532,1.0980388578430786,971.33,9.0
+Sensitivity-Guided (Ours),2,0.05,25,0,,0,7,15,7,"CMRR, THD","CMRR, THD",45.06679999999999,6.840909856639441,1126.6699999999998,9.0
+Sensitivity-Guided (Ours),3,0.05,25,1,12.0,12,9,12,8,None,CMRR,39.5512,2.2327642060907373,988.7800000000001,9.0
+Sensitivity-Guided (Ours),4,0.05,25,1,10.0,10,9,10,8,None,CMRR,41.9788,2.8294630232607734,1049.47,9.0
+Sensitivity-Guided (Ours),5,0.05,25,0,,0,7,19,6,"CMRR, Swing","Gain, CMRR, THD",39.6772,1.5783523054121982,991.9300000000001,9.0
