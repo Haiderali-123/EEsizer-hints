@@ -1,0 +1,19 @@
+\begin{table*}[t]
+\centering
+\caption{Main 5-vs-5 Experimental Comparison on the 90\,nm Rail-to-Rail Op-Amp Sizing Benchmark (Gemini~3.1 Flash-Lite, ngspice~47, 5 Attempts $\times$ 25 Iterations). Higher is better ($\uparrow$) for success rate and goals met; lower is better ($\downarrow$) for iterations to success and extra cost.}
+\label{tab:main_results}
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{Method} & \textbf{Tol.} & \textbf{Success} & \textbf{Iters to Pass} & \textbf{Peak Goals} & \textbf{Final Goals} & \textbf{Extra LLM} & \textbf{Extra ngspice} \\
+ & & \textbf{Rate ($\uparrow$)} & \textbf{Mean $\pm$ SD ($\downarrow$)} & \textbf{Mean $\pm$ SD ($\uparrow$)} & \textbf{Mean $\pm$ SD ($\uparrow$)} & \textbf{Calls/Iter ($\downarrow$)} & \textbf{Time/Iter ($\downarrow$)} \\
+\midrule
+Baseline (No Hints) & 5\% & 0/5 (0\%) & --- & 7.20 $\pm$ 0.84 & 5.40 $\pm$ 1.52 & 0 & 0.0\,s \\
+Sensitivity-Guided (Ours) & 5\% & \textbf{3/5 (60\%)} & \textbf{14.67 $\pm$ 6.43} & \textbf{8.20 $\pm$ 1.10} & \textbf{7.40 $\pm$ 0.89} & \textbf{0} & +41.0 $\pm$ 4.2\,s \\
+\midrule
+Baseline (No Hints) & 0\% & 0/5 (0\%) & --- & 5.40 $\pm$ 0.89 & 3.80 $\pm$ 0.84 & 0 & 0.0\,s \\
+Sensitivity-Guided (Ours) & 0\% & 0/5 (0\%) & --- & \textbf{5.80 $\pm$ 0.84} & \textbf{4.80 $\pm$ 0.84} & \textbf{0} & +41.0 $\pm$ 4.2\,s \\
+\bottomrule
+\multicolumn{8}{l}{\footnotesize \textit{Statistical tests (5\% tol.):} Fisher's exact $p=0.1667$ (two-sided; one-sided $p=0.0833$); Mann--Whitney $U$ peak $p=0.1887$, final $p=0.0532$.} \\
+\multicolumn{8}{l}{\footnotesize \textit{Medians [IQR] (5\% tol.):} Baseline peak 7.0 [1.0], final 5.0 [3.0]; Ours peak 9.0 [2.0], final 8.0 [1.0]. Hint overhead: 9 evals/iter (1 base + 8 $W$ groups).}
+\end{tabular}
+\end{table*}

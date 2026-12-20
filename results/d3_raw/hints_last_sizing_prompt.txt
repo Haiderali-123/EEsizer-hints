@@ -1,0 +1,134 @@
+ 
+        system:
+You are an expert at analogue circuit design. You are required to size CMOS amplifier. 
+Please size the devices based on the suggestions given to you and take the following constrains into consideration.
+Please remain small steps when adjust parameters.
+
+        human: 
+        Question: Currently,Transistors below vth: No values found where vgs - vth < 0.,ac_gain is 60.59266392638232 dB, tran_gain is 58.55023022947239 dB, output_swing is 1.1366372134, input offset is 0.00012109300000007206, input common mode voltage range is 1.185, unity bandwidth is 12589252.84107459, phase margin is 79.28138703666006, power is 0.002776370996352753, cmrr is 83.67716504253511 cmrr max is 192.1960720489794,thd is -23.88120157501782,Modify the parameter in the netlist to meet the following specifications: output swing above 1.2V, input offset smaller than 0.001V, input common mode range bigger than 1.2, ac gain and transient gain above 65dB, unity bandwidth above 5000000Hz, phase margin bigger than 45 degree, power smaller than 0.05W, cmrr bigger than 100dB and thd small than -26dB.
+        Netlist: .title Basic amp
+.include 'ptm_90.txt'
+.param Vcm = 0.6
+M3 d3 in2 midp vdd pmos W=10u L=360n
+M4 d4 in1 midp vdd pmos W=10u L=360n
+M6 midp bias1 vdd vdd pmos W=5.4u L=220n
+M1 d1 in1 midn 0 nmos W=5.5u L=330n
+M2 d2 in2 midn 0 nmos W=5.5u L=330n
+M5 midn bias2 0 0 nmos W=1.8u L=350n
+M7 d1 g7 vdd vdd pmos W=5.5u L=230n
+M8 d2 g7 vdd vdd pmos W=5.5u L=230n
+M9 g7 bias3 d1 vdd pmos W=8u L=450n
+M10 d10 bias3 d2 vdd pmos W=8u L=450n
+M15 g7 bias5 s15 0 nmos W=2u L=180n
+M16 s15 bias6 g7 vdd pmos W=4.4u L=189n
+M17 d10 bias5 s17 0 nmos W=2u L=180n
+M18 s17 bias6 d10 vdd pmos W=4.4u L=189n
+M11 s15 bias4 d4 0 nmos W=2u L=180n
+M12 s17 bias4 d3 0 nmos W=2u L=180n
+M13 d4 s15 0 0 nmos W=2.2u L=190n
+M14 d3 s15 0 0 nmos W=2.2u L=190n
+M19 out d10 vdd vdd pmos W=310u L=460n
+M20 out s17 0 0 nmos W=15.0u L=346n
+Cc1 out d10 5p
+Cc2 out s17 5p
+Cl out 0 10p 
+Rl out 0 1k
+vbias1 bias1 0 DC 0.4
+vbias2 bias2 0 DC 0.8
+vbias3 bias3 0 DC 0.35
+vbias4 bias4 0 DC 0.9
+vbias5 bias5 0 DC 0.98
+vbias6 bias6 0 DC 0.06
+vdd vdd 0 1.2
+Vcm cm 0 DC {Vcm}
+Eidp cm in1 diffin 0 1
+Eidn cm in2 diffin 0 -1
+Vid diffin 0 AC 1 SIN (0 1u 10k 0 0)
+.op
+
+
+
+.control
+        ac dec 10 1 10G        
+        wrdata output/output_ac.dat out 
+      .endc
+.control
+        tran 50n 500u
+        wrdata output/output_tran.dat out I(vdd) in1
+      .endc
+.control
+      dc Vcm 0 1.2 0.001        
+      wrdata output/output_dc.dat out  
+    .endc
+.end 
+
+        SENSITIVITY HINT TABLE (measured with ngspice on the CURRENT netlist; use it to decide WHICH transistors to resize and in WHICH direction)
+Each row = the change of every metric when W (or L, where the row says so) of that device group alone is made 5% larger; making it smaller changes the metrics by roughly the opposite amount. Matched pairs are changed together. '--' = could not be measured.
+Current: Gain 60.59 dB | UGBW 13.20 MHz | PM 78.71 deg | Power 2.776 mW | CMRR 83.68 dB | Offset 0.121 mV | Swing 1.14 V | ICMR 1.19 V | THD -23.88 dB
+Targets: Gain >65.00 dB | UGBW >5.00 MHz | PM >45.00 deg | Power <50.000 mW | CMRR >100.00 dB | Offset <1.000 mV | Swing >1.20 V | ICMR >1.20 V | THD <-26.00 dB
+Failing now: Gain (60.59 dB, target >65.00); CMRR (83.68 dB, target >100.00); Swing (1.14 V, target >1.20); ICMR (1.19 V, target >1.20)
+change for +5%          | dGain[dB] | dUGBW[MHz] | dPM[deg] | dPower[mW] | dCMRR[dB] | dOffset[mV] | dSwing[V] | dICMR[V]
+M1+M2 (nmos input pair) |   -0.0148 |    +0.0614 |  -0.0725 |   +0.00262 |    +0.425 |   -0.000542 |         0 |        0
+M3+M4 (pmos input pair) |    +0.217 |     +0.246 |   -0.221 |   +0.00525 |    -0.136 |    -0.00331 |         0 |        0
+M5 (nmos tail source)   |    -0.248 |     -0.178 |  +0.0937 |   +0.00664 |    +0.262 |    +0.00154 |         0 |        0
+M6 (pmos tail source)   |    +0.186 |     +0.174 |   -0.127 |   +0.00608 |    -0.292 |    -0.00290 |         0 |        0
+M7+M8 (pmos load)       |    +0.581 |     +0.716 |   -0.429 |   +0.00225 |    -0.560 |    -0.00346 |         0 |        0
+M13+M14 (nmos mirror)   |    -0.740 |     -0.357 |   +0.185 |   -0.00811 |    +0.181 |     +0.0107 | -0.000522 |        0
+M19 (pmos output)       |    -0.712 |     -0.788 |   +0.658 |    +0.0112 |    -0.393 |    +0.00555 |  +0.00166 | +0.00100
+M20 (nmos output)       |    +0.194 |     +0.186 |  +0.0144 |    +0.0167 |    +0.363 |    -0.00238 |         0 |        0
+Most effective levers for the failing metrics (check the other columns for side effects before using one):
+- Gain: decrease W of M13+M14 (improves it by about 0.740 dB per 5% step); decrease W of M19 (improves it by about 0.712 dB per 5% step)
+- CMRR: decrease W of M7+M8 (improves it by about 0.560 dB per 5% step); increase W of M1+M2 (improves it by about 0.425 dB per 5% step)
+- Swing: increase W of M19 (improves it by about 0.00166 V per 5% step); decrease W of M13+M14 (improves it by about 0.000522 V per 5% step)
+- ICMR: increase W of M19 (improves it by about 0.00100 V per 5% step)
+Keep the steps small (about 5-20 %) and follow the design constraints above.
+        Please follow the instructions to update parameters in netlist: To improve the circuit performance toward the targets (Gain >65dB, CMRR >100dB, Swing >1.2V, ICMR >1.2V), we must carefully manage the trade-offs identified in the sensitivity analysis.
+
+### Step 1: Vgs - Vth Detection
+In the provided netlist, all transistors are biased in saturation ($V_{gs} > V_{th}$). No transistors have $V_{gs} - V_{th} < 0$.
+
+### Step 2: Performance Evaluation
+*   **Gain (60.59dB):** Needs +4.41dB.
+*   **CMRR (83.68dB):** Needs +16.32dB.
+*   **Swing (1.14V):** Needs +0.06V.
+*   **ICMR (1.19V):** Needs +0.01V.
+
+### Step 3, 4 & 5: Analysis and Optimization Strategy
+Based on the sensitivity table:
+1.  **Gain:** Decreasing $W$ of $M13+M14$ (nmos mirror) is the most powerful lever to increase gain (+0.74dB per 5%).
+2.  **CMRR:** Increasing $W$ of $M1+M2$ (+0.425dB per 5%) and decreasing $W$ of $M7+M8$ (+0.56dB per 5%) are effective. Note that decreasing $M7+M8$ also helps gain.
+3.  **Swing/ICMR:** Increasing $W$ of $M19$ is the primary lever. While it decreases gain, the gain improvement from $M13+M14$ and $M7+M8$ will compensate for this.
+
+**Adjustment Plan:**
+*   **M13/M14:** Reduce $W$ from 2.2u to 1.8u ($L=190n \rightarrow 180n$ to maintain aspect ratio). This boosts gain and improves swing.
+*   **M7/M8:** Reduce $W$ from 5.5u to 4.8u ($L=230n \rightarrow 200n$). This improves CMRR and gain.
+*   **M1/M2:** Increase $W$ from 5.5u to 6.5u ($L=330n \rightarrow 350n$). This improves CMRR.
+*   **M19:** Increase $W$ from 310u to 350u ($L=460n \rightarrow 480n$). This improves Swing and ICMR.
+*   **Constraint Check:** PMOS widths are significantly larger than NMOS, maintaining the $2\times$ requirement.
+
+**Modified Netlist (Partial):**
+```spice
+M1 d1 in1 midn 0 nmos W=6.5u L=350n
+M2 d2 in2 midn 0 nmos W=6.5u L=350n
+M7 d1 g7 vdd vdd pmos W=4.8u L=200n
+M8 d2 g7 vdd vdd pmos W=4.8u L=200n
+M13 d4 s15 0 0 nmos W=1.8u L=180n
+M14 d3 s15 0 0 nmos W=1.8u L=180n
+M19 out d10 vdd vdd pmos W=350u L=480n
+```
+
+These changes prioritize boosting the CMRR and Gain while pushing the Output Swing and ICMR higher. The reduction in $M13/M14$ and $M7/M8$ helps reach the Gain target, while the increase in $M1/M2$ is specifically targeted to close the gap on the CMRR requirement. 
+        Please follow the design restrain :  
+Design Constrains:
+1. Please Do not change CL, RL, vdd and input cm voltage. Please do not add components. Please do not change connection.
+2. Please make sure the W of pmos should be at least 2x of nmos.
+3. Please always change L with W to maintain a proper ratio. Please remain small steps when adjust parameters.
+4. The range for W is [80n, 500u], the range for L is [80n, 10u], the range for all bias votages is [0.01, 1.2]. 
+5. Please do not change the simulation settings.
+
+Assistant: 
+According to the suggestion, I decide to change W of M.. from 1u. to 2u .
+
+,
+        Please Return the optimized netlist **only** as a string enclosed within triple quotes ''' '''.  
+        

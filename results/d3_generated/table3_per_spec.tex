@@ -1,0 +1,22 @@
+\begin{table*}[t]
+\centering
+\caption{Per-Specification Pass Rates at 5\% Loop Tolerance on the 90\,nm Rail-to-Rail Op-Amp Benchmark Across All 125 Post-Initial Iterations per Method, Best Iteration per Attempt, and Final Iteration (Iter. 25). Higher pass rate ($\uparrow$) is better. $^*$THD is intentionally omitted from the hint table to avoid +14\,s/row transient FFT overhead.}
+\label{tab:per_spec}
+\begin{tabular}{llcccccccc}
+\toprule
+\textbf{Metric} & \textbf{Repo Target} & \textbf{In Hints?} & \multicolumn{3}{c}{\textbf{All Iterations (\% of 125, $\uparrow$)}} & \multicolumn{2}{c}{\textbf{Best Iter. ($\uparrow$)}} & \multicolumn{2}{c}{\textbf{Final Iter. ($\uparrow$)}} \\
+\cmidrule(lr){4-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}
+ & & & \textbf{Base} & \textbf{Ours} & \textbf{$\Delta$ (pp)} & \textbf{Base} & \textbf{Ours} & \textbf{Base} & \textbf{Ours} \\
+\midrule
+Gain & $> 65$\,dB & Yes & 25.6\% & 76.8\% & +51.2 & 3/5 & 5/5 & 2/5 & 4/5 \\
+UGBW & $> 5$\,MHz & Yes & 77.6\% & 88.8\% & +11.2 & 5/5 & 5/5 & 4/5 & 5/5 \\
+PM & $> 45^\circ$ & Yes & 84.8\% & 92.8\% & +8.0 & 5/5 & 5/5 & 4/5 & 5/5 \\
+Power & $< 50$\,mW & Yes & 99.2\% & 100.0\% & +0.8 & 5/5 & 5/5 & 5/5 & 5/5 \\
+CMRR & $> 100$\,dB & Yes & 1.6\% & 29.6\% & +28.0 & 1/5 & 3/5 & 0/5 & 0/5 \\
+THD$^*$ & $< -26$\,dB & No & 60.8\% & 60.0\% & -0.8 & 4/5 & 4/5 & 2/5 & 3/5 \\
+Offset & $< 1$\,mV & Yes & 66.4\% & 87.2\% & +20.8 & 5/5 & 5/5 & 4/5 & 5/5 \\
+Swing & $> 1.2$\,V & Yes & 29.6\% & 48.0\% & +18.4 & 4/5 & 4/5 & 3/5 & 5/5 \\
+ICMR & $> 1.2$\,V & Yes & 57.6\% & 71.2\% & +13.6 & 4/5 & 5/5 & 3/5 & 5/5 \\
+\bottomrule
+\end{tabular}
+\end{table*}

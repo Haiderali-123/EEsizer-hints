@@ -29,6 +29,39 @@ Windows setup, including the ngspice path, is documented in [`RUN_ON_WINDOWS.md`
 
 The baseline Gemini notebook is still [`agent_test_gemini/gemini_2.0.ipynb`](agent_test_gemini/gemini_2.0.ipynb). The novelty lives in a separate notebook so the baseline stays untouched.
 
+## CS877 Deliverable 3: Reproducing All Report Tables and Figures
+
+All raw 5-vs-5 experimental logs (`gemini-3.1-flash-lite`, `ngspice 47`, 5 attempts x 25 iterations per method on the 90 nm 20-transistor rail-to-rail op-amp) are archived in [`results/d3_raw/`](results/d3_raw/):
+
+- `results/d3_raw/g2_o3.csv` — 5 baseline attempts (`Baseline (No Hints)`, 130 rows)
+- `results/d3_raw/g2_o3_hints.csv` — 5 sensitivity-guided attempts (`Sensitivity-Guided (Ours)`, 130 rows)
+- `results/d3_raw/hint_log.txt` — per-iteration measured $+5\%$ sensitivity tables and top levers across all 5 hint attempts
+- `results/d3_raw/result_history.txt` — logged iteration history
+- `results/d3_raw/hints_last_sizing_prompt.txt` — last full sizing prompt with injected sensitivity table
+
+### Regenerate every table and figure in `CS877_581314_HaiderAli.pdf`
+
+From the repository root (requires `numpy`, `pandas`, `scipy`, `matplotlib`):
+
+```bash
+python tools/generate_d3_artifacts.py --raw-dir results/d3_raw --out-dir results/d3_generated
+```
+
+This single deterministic command regenerates all CSV/JSON summaries, LaTeX tables, and publication-grade figures (300 dpi PNG + vector PDF) used in the report:
+
+| Report Item | Generated File(s) in `results/d3_generated/` |
+|---|---|
+| **Table I** (Main 5-vs-5 results, mean ± SD, stats, cost) | `table1_main_results.tex`, `attempts_tol05.csv`, `attempts_tol00.csv`, `d3_summary_metrics.json` |
+| **Table II** (2024–2025 literature comparison) | `table2_lit_comparison.tex` |
+| **Table III** (Tolerance sensitivity sweep 0%–10%) | `table4_tol_sweep.tex`, `tolerance_sweep.csv` |
+| **Table IV** (Per-specification pass rates at 5% tol.) | `table3_per_spec.tex`, `per_spec_tol05.csv` |
+| **Fig. 1** (Best-so-far goals vs. iteration, 5% & 0% tol.) | `fig1_goals_vs_iter.pdf`, `fig1_goals_vs_iter.png` |
+| **Fig. 2** (Tolerance sensitivity sweep 0%–10%) | `fig2_tolerance_sweep.pdf`, `fig2_tolerance_sweep.png` |
+| **Fig. 3** (Per-spec pass rates & CMRR trajectories) | `fig3_per_spec_error.pdf`, `fig3_per_spec_error.png` |
+| **Fig. 4** (Hint-table ngspice cost & failure cases) | `fig4_cost_and_failures.pdf`, `fig4_cost_and_failures.png` |
+
+---
+
 ## Novelty: sensitivity-guided hint table
 
 The original loop asks the LLM to resize transistors from previous netlists and measured metrics only. This add-on, in [`agent_test_gemini/gemini_hint.ipynb`](agent_test_gemini/gemini_hint.ipynb), gives the model a **measured sensitivity table** before each resize:

@@ -1,0 +1,17 @@
+\begin{table*}[t]
+\centering
+\caption{Comparison Against Recent (2024--2025) LLM-Assisted Analog Circuit Sizing Methods. Benchmarks, technology nodes, and LLM backbones differ across published works and are reported alongside outcomes for transparent contextualization.}
+\label{tab:lit_comparison}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}p{2.1cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{2.2cm}}
+\toprule
+\textbf{Method (Year)} & \textbf{Backbone LLM} & \textbf{Benchmark \& Node} & \textbf{Guidance Mechanism} & \textbf{Reported Outcome} & \textbf{Extra Compute} \\
+\midrule
+ADO-LLM~\cite{yin2024adollm} (ICCAD 2024) & GPT-3.5 Turbo & 2-stage amp (18 params) \& comparator, 90\,nm & LLM warm-start + GP Bayesian Opt. & 0 missed specs in 105 sims (FOM 3.52 amp, 0.90 comp.) & GP surrogate + 5$\times$20 batch sims \\
+AnalogCoder~\cite{lai2025analogcoder} (AAAI 2025) & GPT-4o / Claude 3.5 Sonnet & 24-task analog suite (topology + sizing) & Feedback loop + reusable sub-circuit library & 20/24 solved (GPT-4o, 66.1\% Pass@1); 22/24 (Claude 3.5) & Multi-turn LLM code repair calls \\
+EEsizer~\cite{liu2025eesizer} (IEEE TCAS-I 2025) & Gemini 2.0 Flash / GPT-4.1 / o3 & 20-T rail-to-rail op-amp, 90\,nm (G1/G2/G3) & Closed-loop CoT + tool-calling & Gemini 2.0: 0/5; GPT-4.1: 0/5; o3: 2/5 (G1, 16--20 iters) & 0 extra sims; high o3 latency (3.3\,min/iter) \\
+\midrule
+Baseline (No Hints) [Reproduced] & Gemini 3.1 Flash-Lite & 20-T rail-to-rail op-amp, 90\,nm (repo specs) & Closed-loop CoT + patched tools & 0/5 (0\%) at 5\% tol.; peak 7.20 $\pm$ 0.84 / 9 & Baseline (3 LLM calls/iter) \\
+\textbf{Sensitivity-Guided (Ours)} & Gemini 3.1 Flash-Lite & 20-T rail-to-rail op-amp, 90\,nm (repo specs) & Local +5\% $W$ Jacobian hint table (8 groups) & \textbf{3/5 (60\%)} at 5\% tol. (14.67 iters); \textbf{2/5 (40\%)} at 2\% tol. & \textbf{0 extra LLM calls}; +41.0\,s/iter ngspice \\
+\bottomrule
+\end{tabular}
+\end{table*}
